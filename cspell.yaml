@@ -6,8 +6,13 @@ words:
   - chomusuke
   - classpath
   - darwin
+  - dbus
   - docstates
+  - downscaling
   - gmock
+  - idat
+  - iend
+  - ihdr
   - jetbrains
   - Jetpack
   - keepattributes
@@ -17,10 +22,13 @@ words:
   - MPRIS
   - nullable
   - Proguard
+  - readwrite
   - Recents
+  - Scanlines
   - SMTC
   - Synthwave
   - trackid
   - userosscache
   - ushr
   - webp
+  - xesam
