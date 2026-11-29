@@ -1,3 +1,5 @@
+# Changelog
+
 ## 0.0.1
 
-* TODO: Describe initial release.
+* Initial clean plugin scaffold across Android, Darwin (iOS & macOS), Windows, Linux (`dartPluginClass`), and Web.

@@ -1,5 +1,5 @@
 name: media_session
-description: "A new Flutter plugin project."
+description: "Modern cross-platform media session, system playback controls, notifications, MPRIS2, SMTC, and audio focus plugin."
 version: 0.0.1
 repository: https://github.com/chomusuke-mk/media_session
 issue_tracker: https://github.com/chomusuke-mk/media_session/issues
@@ -41,7 +41,7 @@ flutter:
         package: dev.chomusuke.media_session
         pluginClass: MediaSessionPlugin
       linux:
-        pluginClass: MediaSessionPlugin
+        dartPluginClass: MediaSessionLinux
       ios:
         pluginClass: MediaSessionPlugin
         sharedDarwinSource: true

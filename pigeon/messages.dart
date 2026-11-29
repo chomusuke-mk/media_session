@@ -1,14 +1,8 @@
 import 'package:pigeon/pigeon.dart';
 
-// This file is where you define the interface between Dart code and host
-// platform code. After editing this file, run
+// Pigeon schema for native platform bridges (Android, iOS, macOS, Windows).
+// Regenerate bindings after editing via:
 //   dart run pigeon --input pigeon/messages.dart
-// to re-generate all of the output files.
-//
-// If you add new platforms to your plugin, add the corresponding output
-// options in the PigeonOptions below.
-//
-// To learn more about Pigeon, see https://pub.dev/packages/pigeon.
 
 @ConfigurePigeon(
   PigeonOptions(
@@ -17,17 +11,15 @@ import 'package:pigeon/pigeon.dart';
     cppHeaderOut: 'windows/messages.g.h',
     cppSourceOut: 'windows/messages.g.cpp',
     cppOptions: CppOptions(namespace: 'media_session'),
-    gobjectHeaderOut: 'linux/messages.g.h',
-    gobjectSourceOut: 'linux/messages.g.cc',
     kotlinOut:
         'android/src/main/kotlin/dev/chomusuke/media_session/Messages.g.kt',
     kotlinOptions: KotlinOptions(package: 'dev.chomusuke.media_session'),
     swiftOut:
-      'darwin/media_session/Sources/media_session/Messages.g.swift',
+        'darwin/media_session/Sources/media_session/Messages.g.swift',
   ),
 )
+/// Pigeon host API contract placeholder for `media_session`.
+///
+/// Method and data class schemas will be defined in Phase 1.
 @HostApi()
-abstract class MediaSessionPluginApi {
-  /// Returns the system version of the host platform.
-  String getPlatformVersion();
-}
+abstract class MediaSessionHostApi {}

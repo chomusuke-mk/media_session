@@ -1,28 +1,33 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_session/media_session.dart';
 import 'package:media_session/media_session_pigeon.dart';
-import 'package:media_session/media_session_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
-class MockMediaSessionPlatform
+class _MockMediaSessionPlatform
     with MockPlatformInterfaceMixin
-    implements MediaSessionPlatform {
-  @override
-  Future<String?> getPlatformVersion() => Future.value('42');
-}
+    implements MediaSessionPlatform {}
 
 void main() {
   final initialPlatform = MediaSessionPlatform.instance;
 
-  test('PigeonMediaSession is the default instance', () {
-    expect(initialPlatform, isInstanceOf<PigeonMediaSession>());
+  tearDown(() {
+    MediaSessionPlatform.instance = initialPlatform;
   });
 
-  test('getPlatformVersion', () async {
-    MediaSession mediaSessionPlugin = MediaSession();
-    MockMediaSessionPlatform fakePlatform = MockMediaSessionPlatform();
-    MediaSessionPlatform.instance = fakePlatform;
+  test('Pigeon implementation is the default platform instance', () {
+    expect(initialPlatform, isA<MediaSessionPigeon>());
+  });
 
-    expect(await mediaSessionPlugin.getPlatformVersion(), '42');
+  test('Platform instance can be overridden with a mock', () {
+    final mock = _MockMediaSessionPlatform();
+    MediaSessionPlatform.instance = mock;
+    expect(MediaSessionPlatform.instance, same(mock));
+  });
+
+  test('MediaSession preserves generic caller domain type parameters', () {
+    final stringSession = MediaSession<String>();
+    final dynamicSession = MediaSession<Object?>();
+    expect(stringSession, isA<MediaSession<String>>());
+    expect(dynamicSession, isA<MediaSession<Object?>>());
   });
 }

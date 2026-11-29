@@ -1,41 +1,21 @@
 #include "media_session_plugin.h"
 
-// This must be included before many other Windows headers.
-#include <windows.h>
-
-// For getPlatformVersion; remove unless needed for your plugin implementation.
-#include <VersionHelpers.h>
-
 #include <flutter/plugin_registrar_windows.h>
 
 #include <memory>
-#include <sstream>
-
-#include "messages.g.h"
 
 namespace media_session {
 
 // static
 void MediaSessionPlugin::RegisterWithRegistrar(
-    flutter::PluginRegistrarWindows *registrar) {
+    flutter::PluginRegistrarWindows* registrar) {
   auto plugin = std::make_unique<MediaSessionPlugin>();
-  MediaSessionPluginApi::SetUp(registrar->messenger(), plugin.get());
+  // Phase 6: wire Pigeon host/flutter APIs and C++/WinRT SMTC integration.
   registrar->AddPlugin(std::move(plugin));
 }
 
-MediaSessionPlugin::MediaSessionPlugin() {}
+MediaSessionPlugin::MediaSessionPlugin() = default;
 
-MediaSessionPlugin::~MediaSessionPlugin() {}
-
-ErrorOr<std::string> MediaSessionPlugin::GetPlatformVersion() {
-  std::ostringstream version_stream;
-  version_stream << "Windows ";
-  if (IsWindows10OrGreater()) {
-    version_stream << "10+";
-  } else if (IsWindows8OrGreater()) {
-    version_stream << "8";
-  }
-  return version_stream.str();
-}
+MediaSessionPlugin::~MediaSessionPlugin() = default;
 
 }  // namespace media_session

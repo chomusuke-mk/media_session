@@ -18,8 +18,6 @@ set(PLUGIN_NAME "media_session_plugin")
 
 # Any new source files that you add to the plugin should be added here.
 list(APPEND PLUGIN_SOURCES
-  "messages.g.cpp"
-  "messages.g.h"
   "media_session_plugin.cpp"
   "media_session_plugin.h"
 )

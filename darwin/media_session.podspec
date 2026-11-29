@@ -5,13 +5,13 @@
 Pod::Spec.new do |s|
   s.name             = 'media_session'
   s.version          = '0.0.1'
-  s.summary          = 'A new Flutter plugin project.'
+  s.summary          = 'Modern cross-platform media session, system playback controls, and audio focus plugin.'
   s.description      = <<-DESC
-A new Flutter plugin project.
+Modern cross-platform media session plugin for Flutter supporting system playback controls, OS notifications, MPRIS2, SMTC, and audio focus management.
                        DESC
-  s.homepage         = 'http://example.com'
+  s.homepage         = 'https://media_session.chomusuke.dev'
   s.license          = { :file => '../LICENSE' }
-  s.author           = { 'Your Company' => 'email@example.com' }
+  s.author           = { 'chomusuke' => 'https://github.com/chomusuke-mk' }
   s.source           = { :path => '.' }
   s.source_files = 'media_session/Sources/media_session/**/*'
 

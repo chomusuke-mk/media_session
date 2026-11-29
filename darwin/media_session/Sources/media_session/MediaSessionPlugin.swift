@@ -1,4 +1,3 @@
-// Import the correct Flutter module and UI framework for each platform
 #if os(iOS)
 import Flutter
 import UIKit
@@ -7,28 +6,17 @@ import FlutterMacOS
 import Cocoa
 #endif
 
-public class MediaSessionPlugin: NSObject, FlutterPlugin, MediaSessionPluginApi {
+/// Shared Darwin (iOS & macOS) Flutter plugin entrypoint for `media_session`.
+public class MediaSessionPlugin: NSObject, FlutterPlugin {
+  /// Registers the plugin instance with Flutter's plugin registrar.
+  ///
+  /// - Parameter registrar: Plugin registrar providing the messenger channel.
   public static func register(with registrar: FlutterPluginRegistrar) {
-    // The registrar's `messenger` is a method on iOS and a property on macOS.
-    // Use a compile-time condition to handle this difference.
     #if os(iOS)
-      let messenger = registrar.messenger()
+      let _ = registrar.messenger()
     #elseif os(macOS)
-      let messenger = registrar.messenger
+      let _ = registrar.messenger
     #endif
-
-    let instance = MediaSessionPlugin()
-    MediaSessionPluginApiSetup.setUp(binaryMessenger: messenger, api: instance)
-  }
-
-  public func getPlatformVersion() throws -> String {
-    // Use compile-time conditions to return the correct OS version string.
-    #if os(iOS)
-      return "iOS " + UIDevice.current.systemVersion
-    #elseif os(macOS)
-      return "macOS " + ProcessInfo.processInfo.operatingSystemVersionString
-    #else
-      return "Unsupported platform"
-    #endif
+    // Phase 5: wire Pigeon APIs, MPNowPlayingInfoCenter, MPRemoteCommandCenter, and AVAudioSession.
   }
 }

@@ -1,28 +1,26 @@
 #ifndef FLUTTER_PLUGIN_MEDIA_SESSION_PLUGIN_H_
 #define FLUTTER_PLUGIN_MEDIA_SESSION_PLUGIN_H_
 
-#include <flutter/method_channel.h>
 #include <flutter/plugin_registrar_windows.h>
-
-#include <memory>
-
-#include "messages.g.h"
 
 namespace media_session {
 
-class MediaSessionPlugin : public flutter::Plugin, public MediaSessionPluginApi {
+/// Windows plugin implementation for `media_session`.
+class MediaSessionPlugin : public flutter::Plugin {
  public:
-  static void RegisterWithRegistrar(flutter::PluginRegistrarWindows *registrar);
+  /// Registers the Windows plugin instance with Flutter.
+  ///
+  /// @param registrar Windows plugin registrar owning the plugin lifetime.
+  static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
 
+  /// Creates a `MediaSessionPlugin` instance.
   MediaSessionPlugin();
 
-  virtual ~MediaSessionPlugin();
+  /// Releases Windows platform resources held by the plugin.
+  ~MediaSessionPlugin() override;
 
-  // Disallow copy and assign.
   MediaSessionPlugin(const MediaSessionPlugin&) = delete;
   MediaSessionPlugin& operator=(const MediaSessionPlugin&) = delete;
-
-  ErrorOr<std::string> GetPlatformVersion() override;
 };
 
 }  // namespace media_session

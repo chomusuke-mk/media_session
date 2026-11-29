@@ -2,28 +2,27 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'media_session_pigeon.dart';
 
+/// Platform interface contract for [MediaSession] backends across Android,
+/// iOS, macOS, Windows, Linux, and Web.
 abstract class MediaSessionPlatform extends PlatformInterface {
-  /// Constructs a MediaSessionPlatform.
+  /// Constructs a [MediaSessionPlatform] validated against [_token].
   MediaSessionPlatform() : super(token: _token);
 
   static final Object _token = Object();
 
-  static MediaSessionPlatform _instance = PigeonMediaSession();
+  static MediaSessionPlatform _instance = MediaSessionPigeon();
 
-  /// The instance of [MediaSessionPlatform] to use.
+  /// The active [MediaSessionPlatform] implementation.
   ///
-  /// Defaults to [PigeonMediaSession].
+  /// Defaults to [MediaSessionPigeon].
   static MediaSessionPlatform get instance => _instance;
 
-  /// Platform-specific implementations should set this with their own
-  /// platform-specific class that extends [MediaSessionPlatform] when
-  /// they register themselves.
+  /// Replaces the active [MediaSessionPlatform] implementation with [instance].
+  ///
+  /// Platform packages and registrations must pass an [instance] extending
+  /// [MediaSessionPlatform].
   static set instance(MediaSessionPlatform instance) {
     PlatformInterface.verifyToken(instance, _token);
     _instance = instance;
-  }
-
-  Future<String?> getPlatformVersion() {
-    throw UnimplementedError('platformVersion() has not been implemented.');
   }
 }
