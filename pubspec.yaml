@@ -1,10 +1,22 @@
 name: media_session
 description: "A new Flutter plugin project."
 version: 0.0.1
-homepage:
+repository: https://github.com/chomusuke-mk/media_session
+issue_tracker: https://github.com/chomusuke-mk/media_session/issues
+
+funding:
+  - https://www.buymeacoffee.com/chomusuke
+  - https://ko-fi.com/chomusuke_dev
+topics:
+  - audio
+  - media-session
+
+homepage: https://media_session.chomusuke.dev
+
+documentation: https://github.com/chomusuke-mk/media_session/tree/main/docs
 
 environment:
-  sdk: ^3.14.0
+  sdk: ">=3.6.0 <4.0.0"
   flutter: ">=3.3.0"
 
 dependencies:
@@ -22,21 +34,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   pigeon: ^29.0.1
 
-# For information on the generic Dart part of this file, see the
-# following page: https://dart.dev/tools/pub/pubspec
-
-# The following section is specific to Flutter packages.
 flutter:
-  # This section identifies this Flutter project as a plugin project.
-  # The 'pluginClass' specifies the class (in Java, Kotlin, Swift, Objective-C, etc.)
-  # which should be registered in the plugin registry. This is required for
-  # using method channels.
-  # The Android 'package' specifies package in which the registered class is.
-  # This is required for using method channels on Android.
-  # The 'ffiPlugin' specifies that native code should be built and bundled.
-  # This is required for using `dart:ffi`.
-  # All these are used by the tooling to maintain consistency when
-  # adding or updating assets for this project.
   plugin:
     platforms:
       android:
