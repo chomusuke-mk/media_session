@@ -1,0 +1,160 @@
+import 'package:flutter/foundation.dart';
+
+/// Immutable artwork descriptor accepted by [MediaItem] across all platforms.
+///
+/// A single unified constructor [MediaArtwork.new] accepts any of:
+/// - a [Uri] (`file://`, `http://`, `https://`, `data:`, `blob:`, `content://`,
+///   or `android.resource://`),
+/// - a [String] (local file path, URI string, or Flutter asset/package URI),
+/// - raw encoded image bytes as [Uint8List] or `List<int>`.
+@immutable
+class MediaArtwork {
+  /// Creates a [MediaArtwork] from a unified [source] (`Uri`, `String`,
+  /// `Uint8List`, or `List<int>`) with an optional normalized [mimeType].
+  ///
+  /// Throws an [ArgumentError] if [source] is an unsupported type, a blank URI
+  /// or string, or an empty byte list.
+  factory MediaArtwork(Object source, {String? mimeType}) {
+    final normalizedMimeType = _normalizeOptionalString(mimeType);
+    if (source is Uri) {
+      final raw = source.toString().trim();
+      if (raw.isEmpty) {
+        throw ArgumentError.value(
+          source,
+          'source',
+          'MediaArtwork Uri must not be empty.',
+        );
+      }
+      return MediaArtwork._(
+        uri: raw,
+        mimeType: normalizedMimeType,
+      );
+    }
+    if (source is String) {
+      final raw = source.trim();
+      if (raw.isEmpty) {
+        throw ArgumentError.value(
+          source,
+          'source',
+          'MediaArtwork String source must not be empty.',
+        );
+      }
+      return MediaArtwork._(
+        uri: raw,
+        mimeType: normalizedMimeType,
+      );
+    }
+    if (source is List<int>) {
+      if (source.isEmpty) {
+        throw ArgumentError.value(
+          source,
+          'source',
+          'MediaArtwork byte list must not be empty.',
+        );
+      }
+      return MediaArtwork._(
+        bytes: Uint8List.fromList(source).asUnmodifiableView(),
+        mimeType: normalizedMimeType,
+      );
+    }
+    throw ArgumentError.value(
+      source,
+      'source',
+      'Unsupported MediaArtwork source type ${source.runtimeType}. '
+          'Expected Uri, String, Uint8List, or List<int>.',
+    );
+  }
+
+  const MediaArtwork._({
+    this.uri,
+    Uint8List? bytes,
+    this.mimeType,
+  }) : _bytes = bytes;
+
+  /// URI or local file path pointing to the artwork, or `null` when backed by
+  /// in-memory [bytes].
+  final String? uri;
+
+  final Uint8List? _bytes;
+
+  /// Immutable view of encoded artwork bytes (for example PNG, JPEG, or WebP),
+  /// or `null` when backed by [uri].
+  Uint8List? get bytes => _bytes;
+
+  /// Optional MIME type hint for encoded artwork bytes or ambiguous URIs
+  /// (for example `'image/png'` or `'image/jpeg'`).
+  final String? mimeType;
+
+  /// Whether this artwork is backed by raw in-memory [bytes].
+  bool get isMemory => _bytes != null;
+
+  String get _lowerUri => (uri ?? '').toLowerCase();
+
+  /// Whether this artwork points to a remote `http://` or `https://` resource.
+  bool get isNetwork =>
+      _lowerUri.startsWith('http://') || _lowerUri.startsWith('https://');
+
+  /// Whether this artwork uses an inline `data:` or browser `blob:` URI.
+  bool get isDataUri =>
+      _lowerUri.startsWith('data:') || _lowerUri.startsWith('blob:');
+
+  /// Whether this artwork uses an Android `content://` or `android.resource://`
+  /// URI.
+  bool get isContentUri =>
+      _lowerUri.startsWith('content://') ||
+      _lowerUri.startsWith('android.resource://');
+
+  /// Whether this artwork targets a bundled Flutter asset (`asset://` or
+  /// `package:`).
+  bool get isAsset =>
+      _lowerUri.startsWith('asset://') || _lowerUri.startsWith('package:');
+
+  /// Whether this artwork points directly to a local file path or `file://` URI.
+  bool get isFile =>
+      !isMemory &&
+      uri != null &&
+      uri!.isNotEmpty &&
+      !isNetwork &&
+      !isDataUri &&
+      !isContentUri &&
+      !isAsset;
+
+  static String? _normalizeOptionalString(String? value) {
+    final trimmed = value?.trim();
+    return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
+
+  static int _hashBytesSampled(Uint8List bytes) {
+    var hash = bytes.length;
+    final step = bytes.length > 32 ? bytes.length ~/ 16 : 1;
+    for (var i = 0; i < bytes.length; i += step) {
+      hash = Object.hash(hash, bytes[i]);
+    }
+    return Object.hash(hash, bytes[bytes.length - 1]);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is MediaArtwork &&
+        other.uri == uri &&
+        other.mimeType == mimeType &&
+        listEquals(other._bytes, _bytes);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        uri,
+        mimeType,
+        _bytes == null ? null : _hashBytesSampled(_bytes),
+      );
+
+  @override
+  String toString() {
+    final mimeNote = mimeType != null ? ', mimeType: $mimeType' : '';
+    if (_bytes != null) {
+      return 'MediaArtwork(bytes: ${_bytes.length}$mimeNote)';
+    }
+    return 'MediaArtwork(uri: $uri$mimeNote)';
+  }
+}
