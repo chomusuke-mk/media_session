@@ -13,13 +13,38 @@ project(${PROJECT_NAME} LANGUAGES CXX)
 cmake_policy(VERSION 3.14...3.25)
 
 # This value is used when generating builds using this plugin, so it must
-# not be changed
+# not be changed.
 set(PLUGIN_NAME "media_session_plugin")
 
-# Any new source files that you add to the plugin should be added here.
+# Configures C++17 and MSVC C++/WinRT compiler settings cleanly, enabling
+# exceptions (_HAS_EXCEPTIONS=1 + /EHsc) and guarding against min/max macros.
+function(media_session_configure_target TARGET)
+  target_compile_features(${TARGET} PUBLIC cxx_std_17)
+  if(MSVC)
+    target_compile_options(${TARGET} PRIVATE /W4 /WX /wd4100 /EHsc /bigobj)
+    target_compile_definitions(${TARGET} PRIVATE
+      _HAS_EXCEPTIONS=1
+      NOMINMAX
+      WIN32_LEAN_AND_MEAN
+      "$<$<CONFIG:Debug>:_DEBUG>"
+    )
+  endif()
+endfunction()
+
+# Portable and native WinRT sources compiled into both plugin DLL and tests.
 list(APPEND PLUGIN_SOURCES
   "media_session_plugin.cpp"
   "media_session_plugin.h"
+  "messages.g.cpp"
+  "messages.g.h"
+  "windows_artwork_uri.cpp"
+  "windows_artwork_uri.h"
+  "windows_media_logger.cpp"
+  "windows_media_logger.h"
+  "windows_smtc_controller.cpp"
+  "windows_smtc_controller.h"
+  "windows_smtc_logic.cpp"
+  "windows_smtc_logic.h"
 )
 
 # Define the plugin library target. Its name must not be changed (see comment
@@ -30,10 +55,7 @@ add_library(${PLUGIN_NAME} SHARED
   ${PLUGIN_SOURCES}
 )
 
-# Apply a standard set of build settings that are configured in the
-# application-level CMakeLists.txt. This can be removed for plugins that want
-# full control over build settings.
-apply_standard_settings(${PLUGIN_NAME})
+media_session_configure_target(${PLUGIN_NAME})
 
 # Symbols are hidden by default to reduce the chance of accidental conflicts
 # between plugins. This should not be removed; any symbols that should be
@@ -42,15 +64,18 @@ set_target_properties(${PLUGIN_NAME} PROPERTIES
   CXX_VISIBILITY_PRESET hidden)
 target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)
 
-# Source include directories and library dependencies. Add any plugin-specific
-# dependencies here.
+# Source include directories and library dependencies.
 target_include_directories(${PLUGIN_NAME} INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_link_libraries(${PLUGIN_NAME} PRIVATE flutter flutter_wrapper_plugin)
+target_link_libraries(${PLUGIN_NAME} PRIVATE
+  flutter
+  flutter_wrapper_plugin
+)
+if(WIN32)
+  target_link_libraries(${PLUGIN_NAME} PRIVATE user32 windowsapp)
+endif()
 
 # List of absolute paths to libraries that should be bundled with the plugin.
-# This list could contain prebuilt libraries, or libraries created by an
-# external build triggered from this build file.
 set(media_session_bundled_libraries
   ""
   PARENT_SCOPE
@@ -60,41 +85,35 @@ set(media_session_bundled_libraries
 # These unit tests can be run from a terminal after building the example, or
 # from Visual Studio after opening the generated solution file.
 
-# Only enable test builds when building the example (which sets this variable)
-# so that plugin clients aren't building the tests.
 if (${include_${PROJECT_NAME}_tests})
 set(TEST_RUNNER "${PROJECT_NAME}_test")
 enable_testing()
 
-# Add the Google Test dependency.
 include(FetchContent)
 FetchContent_Declare(
   googletest
   URL https://github.com/google/googletest/archive/release-1.11.0.zip
 )
-# Prevent overriding the parent project's compiler/linker settings
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-# Disable install commands for gtest so it doesn't end up in the bundle.
 set(INSTALL_GTEST OFF CACHE BOOL "Disable installation of googletest" FORCE)
 FetchContent_MakeAvailable(googletest)
 
-# The plugin's C API is not very useful for unit testing, so build the sources
-# directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
   test/media_session_plugin_test.cpp
   ${PLUGIN_SOURCES}
 )
-apply_standard_settings(${TEST_RUNNER})
+media_session_configure_target(${TEST_RUNNER})
 target_include_directories(${TEST_RUNNER} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(${TEST_RUNNER} PRIVATE flutter_wrapper_plugin)
 target_link_libraries(${TEST_RUNNER} PRIVATE gtest_main gmock)
-# flutter_wrapper_plugin has link dependencies on the Flutter DLL.
+if(WIN32)
+  target_link_libraries(${TEST_RUNNER} PRIVATE user32 windowsapp)
+endif()
 add_custom_command(TARGET ${TEST_RUNNER} POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
   "${FLUTTER_LIBRARY}" $<TARGET_FILE_DIR:${TEST_RUNNER}>
 )
 
-# Enable automatic test discovery.
 include(GoogleTest)
 gtest_discover_tests(${TEST_RUNNER})
 endif()
