@@ -61,6 +61,7 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
   Timer? _syncTimer;
   Future<void>? _emitLane;
   bool _disposed = false;
+  bool _published = false;
   bool _pendingMetadataCheck = false;
   int? _pendingSeekedMicros;
   int _emittedSignalCount = 0;
@@ -81,9 +82,19 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
   @visibleForTesting
   MprisDbusObject? get debugMprisObject => _mprisObject;
 
-  /// D-Bus bus name acquired during [initialize], or `null` if offline.
+  /// Whether this MPRIS2 session is currently published as active.
+  @visibleForTesting
+  bool get debugIsPublished => _published;
+
+  /// D-Bus bus name currently acquired by this session, or `null` when idle
+  /// or offline.
   @visibleForTesting
   String? get debugRegisteredBusName => _registeredBusName;
+
+  bool get _hasActiveSession =>
+      _playbackState.playing ||
+      (_currentItem != null &&
+          _playbackState.processingState != MediaProcessingState.idle);
 
   /// Total count of MPRIS `PropertiesChanged` signals scheduled by this session.
   @visibleForTesting
@@ -134,42 +145,51 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
 
   @override
   bool get canGoNext =>
-      _playbackState.canGoNext ||
-      _playbackState.enabledActions.contains(MediaAction.skipToNext);
+      _hasActiveSession &&
+      (_playbackState.canGoNext ||
+          _playbackState.enabledActions.contains(MediaAction.skipToNext));
 
   @override
   bool get canGoPrevious =>
-      _playbackState.canGoPrevious ||
-      _playbackState.enabledActions.contains(MediaAction.skipToPrevious);
+      _hasActiveSession &&
+      (_playbackState.canGoPrevious ||
+          _playbackState.enabledActions.contains(MediaAction.skipToPrevious));
 
   @override
   bool get canPlay =>
-      _playbackState.enabledActions.isEmpty ||
-      _playbackState.enabledActions.contains(MediaAction.play);
+      _hasActiveSession &&
+      (_playbackState.playing ||
+          _playbackState.enabledActions.isEmpty ||
+          _playbackState.enabledActions.contains(MediaAction.play) ||
+          _playbackState.enabledActions.contains(MediaAction.pause));
 
   @override
   bool get canPause =>
-      _playbackState.enabledActions.isEmpty ||
-      _playbackState.enabledActions.contains(MediaAction.pause);
+      _hasActiveSession &&
+      (_playbackState.enabledActions.isEmpty ||
+          _playbackState.enabledActions.contains(MediaAction.pause));
 
   @override
   bool get canSeek =>
-      _playbackState.enabledActions.contains(MediaAction.seek) ||
-      (!_playbackState.isLive &&
-          _currentItem?.duration != null &&
-          _currentItem!.duration! > Duration.zero);
+      _hasActiveSession &&
+      (_playbackState.enabledActions.contains(MediaAction.seek) ||
+          (!_playbackState.isLive &&
+              _currentItem?.duration != null &&
+              _currentItem!.duration! > Duration.zero));
 
   @override
   DBusObjectPath get currentTrackObjectPath {
     final item = _currentItem;
-    if (item == null) return MprisPathSanitizer.noTrackPath;
+    if (item == null || !_hasActiveSession) {
+      return MprisPathSanitizer.noTrackPath;
+    }
     return MprisPathSanitizer.trackObjectPath(item.id);
   }
 
   @override
   DBusDict get metadata {
     final item = _currentItem;
-    if (item == null) {
+    if (item == null || !_hasActiveSession) {
       return DBusDict.stringVariant(<String, DBusValue>{
         'mpris:trackid': MprisPathSanitizer.noTrackPath,
         'xesam:title': const DBusString(''),
@@ -205,6 +225,8 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     required MediaSessionPlatformCallbacks callbacks,
   }) async {
     _disposed = false;
+    _published = false;
+    _registeredBusName = null;
     _config = config;
     _callbacks = callbacks;
     _emittedSignalCount = 0;
@@ -225,33 +247,18 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     try {
       final client = _clientFactory?.call() ?? DBusClient.session();
       _client = client;
+      // Mount `/org/mpris/MediaPlayer2` ahead of time so lazy `requestName()`
+      // calls on active playback have zero UnknownObject startup race.
       await client.registerObject(_mprisObject!);
-
-      final baseBusName = MprisPathSanitizer.busName(config.linuxMprisBusName);
-      final reply = await client.requestName(
-        baseBusName,
-        flags: <DBusRequestNameFlag>{DBusRequestNameFlag.doNotQueue},
-      );
-      if (reply == DBusRequestNameReply.primaryOwner ||
-          reply == DBusRequestNameReply.alreadyOwner) {
-        _registeredBusName = baseBusName;
-      } else {
-        final instanceBusName = '$baseBusName.instance$pid';
-        await client.requestName(
-          instanceBusName,
-          flags: <DBusRequestNameFlag>{DBusRequestNameFlag.doNotQueue},
-        );
-        _registeredBusName = instanceBusName;
-      }
 
       _seedEmittedSnapshot();
       MediaSessionLogger.info(
-        'MPRIS2 initialized (bus=${_registeredBusName ?? "none"})',
+        'MPRIS2 initialized (lazy bus publication; waiting for active playback)',
         tag: 'mpris',
       );
     } catch (e, stackTrace) {
       MediaSessionLogger.warn(
-        'Unable to acquire Linux D-Bus session bus; running offline: $e',
+        'Unable to connect Linux D-Bus session bus; running offline: $e',
         tag: 'mpris',
       );
       MediaSessionLogger.verbose('$stackTrace', tag: 'mpris');
@@ -317,6 +324,7 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _published = false;
     _syncTimer?.cancel();
     _syncTimer = null;
     _pendingSeekedMicros = null;
@@ -335,9 +343,9 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     final mprisObj = _mprisObject;
     _mprisObject = null;
     _client = null;
-    _registeredBusName = null;
 
     if (client != null) {
+      await _releaseBusName(client);
       if (mprisObj != null) {
         try {
           await client.unregisterObject(mprisObj);
@@ -346,12 +354,15 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
       try {
         await client.close();
       } catch (_) {}
+    } else {
+      _registeredBusName = null;
     }
     MediaSessionLogger.info('Disposed Linux MPRIS2 backend', tag: 'mpris');
   }
 
   @override
   Future<void> prepareArtworkIfNeeded() async {
+    if (!_hasActiveSession) return;
     for (var attempt = 0; attempt < 2; attempt++) {
       final item = _currentItem;
       final artwork = item?.artwork;
@@ -498,7 +509,7 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
 
   String _computeMetadataSignature() {
     final item = _currentItem;
-    if (item == null) return '';
+    if (item == null || !_hasActiveSession) return '';
     final artwork = item.artwork;
     final artKey = artwork == null
         ? ''
@@ -539,9 +550,88 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     }
   }
 
+  Future<void> _acquireBusName(DBusClient client) async {
+    final baseBusName = MprisPathSanitizer.busName(_config.linuxMprisBusName);
+    final reply = await client.requestName(
+      baseBusName,
+      flags: <DBusRequestNameFlag>{DBusRequestNameFlag.doNotQueue},
+    );
+    if (reply == DBusRequestNameReply.primaryOwner ||
+        reply == DBusRequestNameReply.alreadyOwner) {
+      _registeredBusName = baseBusName;
+    } else {
+      final instanceBusName = '$baseBusName.instance$pid';
+      await client.requestName(
+        instanceBusName,
+        flags: <DBusRequestNameFlag>{DBusRequestNameFlag.doNotQueue},
+      );
+      _registeredBusName = instanceBusName;
+    }
+    MediaSessionLogger.info(
+      'Published MPRIS2 session on D-Bus (bus=$_registeredBusName)',
+      tag: 'mpris',
+    );
+  }
+
+  Future<void> _releaseBusName(DBusClient client) async {
+    final name = _registeredBusName;
+    if (name == null) return;
+    _registeredBusName = null;
+    try {
+      await client.releaseName(name);
+      MediaSessionLogger.info(
+        'Released MPRIS2 D-Bus session name (bus=$name)',
+        tag: 'mpris',
+      );
+    } on DBusClosedException catch (e) {
+      MediaSessionLogger.verbose(
+        'D-Bus connection already closed releasing "$name": $e',
+        tag: 'mpris',
+      );
+    } catch (e) {
+      MediaSessionLogger.warn(
+        'Failed releasing MPRIS2 D-Bus name "$name": $e',
+        tag: 'mpris',
+      );
+    }
+  }
+
   void _flushPendingChanges() {
     _syncTimer = null;
     if (_disposed || _mprisObject == null) return;
+
+    final active = _hasActiveSession;
+
+    if (!_published && !active) {
+      _pendingMetadataCheck = false;
+      _pendingSeekedMicros = null;
+      _seedEmittedSnapshot();
+      return;
+    }
+
+    if (!_published && active) {
+      _published = true;
+      _pendingMetadataCheck = false;
+      final seekedMicros = _pendingSeekedMicros;
+      _pendingSeekedMicros = null;
+      _seedEmittedSnapshot();
+      _emittedSignalCount++;
+      if (seekedMicros != null) {
+        _emittedSeekedCount++;
+      }
+      _enqueuePublish(seekedMicros: seekedMicros);
+      return;
+    }
+
+    if (_published && !active) {
+      _published = false;
+      _pendingMetadataCheck = false;
+      _pendingSeekedMicros = null;
+      _seedEmittedSnapshot();
+      _emittedSignalCount++;
+      _enqueueUnpublish();
+      return;
+    }
 
     final changed = <String, DBusValue>{};
     var includeMetadata = false;
@@ -620,6 +710,55 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     );
   }
 
+  void _enqueuePublish({int? seekedMicros}) {
+    _scheduleLane(() async {
+      await prepareArtworkIfNeeded();
+      if (_disposed || _mprisObject == null || !_published) return;
+      final client = _client;
+      if (client != null && _registeredBusName == null) {
+        await _acquireBusName(client);
+      }
+      if (seekedMicros != null &&
+          _client != null &&
+          _registeredBusName != null &&
+          !_disposed &&
+          _published) {
+        MediaSessionLogger.verbose(
+          'Emitting MPRIS Seeked($seekedMicros)',
+          tag: 'mpris',
+        );
+        await _mprisObject!.emitSeeked(seekedMicros);
+      }
+    });
+  }
+
+  void _enqueueUnpublish() {
+    _scheduleLane(() async {
+      final client = _client;
+      final obj = _mprisObject;
+      if (client != null && obj != null && _registeredBusName != null) {
+        final inactivePayload = <String, DBusValue>{
+          'PlaybackStatus': const DBusString('Stopped'),
+          'CanPlay': const DBusBoolean(false),
+          'CanPause': const DBusBoolean(false),
+          'CanGoNext': const DBusBoolean(false),
+          'CanGoPrevious': const DBusBoolean(false),
+          'CanSeek': const DBusBoolean(false),
+          'Metadata': metadata,
+        };
+        MediaSessionLogger.verbose(
+          'Unpublishing idle MPRIS session and emitting inactive snapshot',
+          tag: 'mpris',
+        );
+        await obj.emitPropertiesChanged(
+          MprisDbusObject.playerInterface,
+          changedProperties: inactivePayload,
+        );
+        await _releaseBusName(client);
+      }
+    });
+  }
+
   void _enqueueEmit(
     Map<String, DBusValue> changedProperties, {
     bool includeMetadata = false,
@@ -638,39 +777,50 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     if (willEmitProps) _emittedSignalCount++;
     if (seekedMicros != null) _emittedSeekedCount++;
 
+    _scheduleLane(() async {
+      if (_disposed || _mprisObject == null || !_published) return;
+      if (includeMetadata) {
+        await prepareArtworkIfNeeded();
+        if (_disposed || _mprisObject == null || !_published) return;
+      }
+      if (willEmitProps) {
+        final payload = includeMetadata
+            ? <String, DBusValue>{
+                ...changedProperties,
+                'Metadata': metadata,
+              }
+            : changedProperties;
+        MediaSessionLogger.verbose(
+          'Emitting MPRIS PropertiesChanged keys=${payload.keys.toList()}',
+          tag: 'mpris',
+        );
+        if (_client != null && _registeredBusName != null) {
+          await obj.emitPropertiesChanged(
+            MprisDbusObject.playerInterface,
+            changedProperties: payload,
+          );
+        }
+      }
+      if (seekedMicros != null &&
+          _client != null &&
+          _registeredBusName != null &&
+          !_disposed &&
+          _published) {
+        MediaSessionLogger.verbose(
+          'Emitting MPRIS Seeked($seekedMicros)',
+          tag: 'mpris',
+        );
+        await obj.emitSeeked(seekedMicros);
+      }
+    });
+  }
+
+  void _scheduleLane(Future<void> Function() task) {
     final prev = _emitLane;
     Future<void> run() async {
       if (_disposed || _mprisObject == null) return;
       try {
-        if (includeMetadata) {
-          await prepareArtworkIfNeeded();
-          if (_disposed || _mprisObject == null) return;
-        }
-        if (willEmitProps) {
-          final payload = includeMetadata
-              ? <String, DBusValue>{
-                  ...changedProperties,
-                  'Metadata': metadata,
-                }
-              : changedProperties;
-          MediaSessionLogger.verbose(
-            'Emitting MPRIS PropertiesChanged keys=${payload.keys.toList()}',
-            tag: 'mpris',
-          );
-          if (_client != null) {
-            await obj.emitPropertiesChanged(
-              MprisDbusObject.playerInterface,
-              changedProperties: payload,
-            );
-          }
-        }
-        if (seekedMicros != null && _client != null && !_disposed) {
-          MediaSessionLogger.verbose(
-            'Emitting MPRIS Seeked($seekedMicros)',
-            tag: 'mpris',
-          );
-          await obj.emitSeeked(seekedMicros);
-        }
+        await task();
       } on DBusClosedException catch (e) {
         MediaSessionLogger.warn(
           'MPRIS D-Bus connection closed during emit: $e',

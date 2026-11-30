@@ -319,10 +319,89 @@ void main() {
       ]);
       expect(linux.positionMicros, 100000000);
     });
+
+    test(
+        'hides MPRIS capabilities when idle/stopped and enables CanPlay when active',
+        () async {
+      // Idle immediately after initialize: never published, all capabilities false.
+      expect(linux.debugIsPublished, isFalse);
+      expect(linux.debugRegisteredBusName, isNull);
+      expect(linux.debugEmittedSignalCount, 0);
+      expect(linux.canPlay, isFalse);
+      expect(linux.canPause, isFalse);
+      expect(linux.canGoNext, isFalse);
+      expect(linux.canGoPrevious, isFalse);
+      expect(linux.canSeek, isFalse);
+      expect(linux.currentTrackObjectPath, MprisPathSanitizer.noTrackPath);
+
+      // Even pre-loading an item while still idle must not publish.
+      await linux.updateItem(
+        MediaItem<Object?>(
+          id: 'idle-track',
+          title: 'Idle Track',
+          duration: const Duration(seconds: 60),
+        ),
+      );
+      await linux.flushPendingSignalsForTest();
+      expect(linux.debugIsPublished, isFalse);
+      expect(linux.debugEmittedSignalCount, 0);
+      expect(linux.canPlay, isFalse);
+
+      // Playing with only pause enabled must still report CanPlay == true so
+      // GNOME Shell displays the notification card.
+      await linux.updatePlaybackState(
+        const MediaPlaybackState(
+          playing: true,
+          processingState: MediaProcessingState.ready,
+          enabledActions: <MediaAction>{MediaAction.pause},
+        ),
+      );
+      await linux.flushPendingSignalsForTest();
+      expect(linux.debugIsPublished, isTrue);
+      expect(linux.debugEmittedSignalCount, 1);
+      expect(linux.playbackStatus, 'Playing');
+      expect(linux.canPlay, isTrue);
+      expect(linux.canPause, isTrue);
+
+      // Pausing keeps the active card visible with CanPlay == true.
+      await linux.updatePlaybackState(
+        const MediaPlaybackState(
+          playing: false,
+          processingState: MediaProcessingState.ready,
+          enabledActions: <MediaAction>{MediaAction.play},
+        ),
+      );
+      await linux.flushPendingSignalsForTest();
+      expect(linux.debugIsPublished, isTrue);
+      expect(linux.playbackStatus, 'Paused');
+      expect(linux.canPlay, isTrue);
+
+      // Stopping returns to idle/unpublished and clears Metadata to NoTrack.
+      await linux.updatePlaybackState(
+        const MediaPlaybackState(
+          playing: false,
+          processingState: MediaProcessingState.idle,
+        ),
+      );
+      await linux.flushPendingSignalsForTest();
+      expect(linux.debugIsPublished, isFalse);
+      expect(linux.playbackStatus, 'Stopped');
+      expect(linux.canPlay, isFalse);
+      expect(linux.canPause, isFalse);
+
+      final obj = linux.debugMprisObject!;
+      final metaResp = await obj.getProperty(
+        MprisDbusObject.playerInterface,
+        'Metadata',
+      ) as DBusMethodSuccessResponse;
+      final meta = metaResp.returnValues.single.asVariant().asStringVariantDict();
+      expect(meta['mpris:trackid'], MprisPathSanitizer.noTrackPath);
+      expect(meta['xesam:title']?.asString(), '');
+    });
   });
 
   test(
-    'live Linux session D-Bus IPC round-trip and clean shutdown',
+    'live Linux session D-Bus IPC round-trip and lazy publication lifecycle',
     skip: !Platform.isLinux ||
             Platform.environment['DBUS_SESSION_BUS_ADDRESS'] == null
         ? 'Requires an active Linux session D-Bus daemon'
@@ -339,8 +418,23 @@ void main() {
       final seekCompleter = Completer<Duration>();
       final observerClient = DBusClient.session();
 
+      Future<bool> busNameExists(String name) async {
+        final dbusDaemon = DBusRemoteObject(
+          observerClient,
+          name: 'org.freedesktop.DBus',
+          path: DBusObjectPath('/org/freedesktop/DBus'),
+        );
+        final reply = await dbusDaemon.callMethod(
+          'org.freedesktop.DBus',
+          'NameHasOwner',
+          <DBusValue>[DBusString(name)],
+        );
+        return reply.returnValues.single.asBoolean();
+      }
+
       try {
         final uniqueSuffix = 'media_session_test_$pid';
+        final expectedBusName = 'org.mpris.MediaPlayer2.$uniqueSuffix';
         await liveLinux.initialize(
           config: MediaSessionConfig(
             linuxMprisBusName: uniqueSuffix,
@@ -364,9 +458,12 @@ void main() {
           ),
         );
 
-        final busName = liveLinux.debugRegisteredBusName;
-        expect(busName, 'org.mpris.MediaPlayer2.$uniqueSuffix');
+        // Idle on startup -> bus name is NOT published on D-Bus yet.
+        expect(liveLinux.debugRegisteredBusName, isNull);
+        expect(liveLinux.debugIsPublished, isFalse);
+        expect(await busNameExists(expectedBusName), isFalse);
 
+        // Starting playback publishes the MPRIS bus name cleanly.
         await liveLinux.updateItem(
           MediaItem<Object?>(
             id: 'live-track-1',
@@ -389,6 +486,11 @@ void main() {
         );
         await liveLinux.flushPendingSignalsForTest();
 
+        final busName = liveLinux.debugRegisteredBusName;
+        expect(busName, expectedBusName);
+        expect(liveLinux.debugIsPublished, isTrue);
+        expect(await busNameExists(expectedBusName), isTrue);
+
         final remote = DBusRemoteObject(
           observerClient,
           name: busName!,
@@ -406,6 +508,12 @@ void main() {
           'PlaybackStatus',
         );
         expect(statusVal.asString(), 'Playing');
+
+        final canPlayVal = await remote.getProperty(
+          MprisDbusObject.playerInterface,
+          'CanPlay',
+        );
+        expect(canPlayVal.asBoolean(), isTrue);
 
         final metadataVal = (await remote.getProperty(
           MprisDbusObject.playerInterface,
@@ -440,8 +548,74 @@ void main() {
           'Position',
         );
         expect(updatedPos.asInt64(), greaterThanOrEqualTo(45000000));
+
+        // Pausing retains the published MPRIS session so users can resume.
+        await liveLinux.updatePlaybackState(
+          const MediaPlaybackState(
+            playing: false,
+            processingState: MediaProcessingState.ready,
+            position: Duration(seconds: 45),
+            enabledActions: <MediaAction>{MediaAction.play},
+          ),
+        );
+        await liveLinux.flushPendingSignalsForTest();
+        expect(await busNameExists(expectedBusName), isTrue);
+        expect(
+          (await remote.getProperty(
+            MprisDbusObject.playerInterface,
+            'PlaybackStatus',
+          ))
+              .asString(),
+          'Paused',
+        );
+        expect(
+          (await remote.getProperty(
+            MprisDbusObject.playerInterface,
+            'CanPlay',
+          ))
+              .asBoolean(),
+          isTrue,
+        );
+
+        // Stopping releases the D-Bus bus name completely.
+        await liveLinux.updatePlaybackState(
+          const MediaPlaybackState(
+            playing: false,
+            processingState: MediaProcessingState.idle,
+          ),
+        );
+        await liveLinux.flushPendingSignalsForTest();
+        expect(liveLinux.debugRegisteredBusName, isNull);
+        expect(liveLinux.debugIsPublished, isFalse);
+        expect(await busNameExists(expectedBusName), isFalse);
+
+        // Resuming later cleanly re-acquires the D-Bus bus name.
+        await liveLinux.updateItem(
+          MediaItem<Object?>(
+            id: 'live-track-2',
+            title: 'D-Bus Resumed Track',
+            duration: const Duration(seconds: 60),
+          ),
+        );
+        await liveLinux.updatePlaybackState(
+          const MediaPlaybackState(
+            playing: true,
+            processingState: MediaProcessingState.ready,
+            position: Duration.zero,
+          ),
+        );
+        await liveLinux.flushPendingSignalsForTest();
+        expect(liveLinux.debugRegisteredBusName, expectedBusName);
+        expect(await busNameExists(expectedBusName), isTrue);
+        final resumedMeta = (await remote.getProperty(
+          MprisDbusObject.playerInterface,
+          'Metadata',
+        ))
+            .asStringVariantDict();
+        expect(resumedMeta['xesam:title']?.asString(), 'D-Bus Resumed Track');
       } finally {
         await liveLinux.dispose();
+        expect(await busNameExists('org.mpris.MediaPlayer2.media_session_test_$pid'), isFalse);
         await observerClient.close();
         MprisArtworkNormalizer.cacheDirectoryOverride = null;
         if (await tempDir.exists()) {

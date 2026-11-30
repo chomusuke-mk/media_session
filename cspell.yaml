@@ -5,6 +5,7 @@ words:
   - chan
   - chomusuke
   - classpath
+  - cupertino
   - darwin
   - dbus
   - docstates
@@ -18,6 +19,7 @@ words:
   - keepattributes
   - kotlin
   - kotlinx
+  - miniaudio
   - mpris
   - MPRIS
   - nullable

@@ -1,5 +1,5 @@
 package dev.chomusuke.media_session_example
 
-import io.flutter.embedding.android.FlutterActivity
+import dev.chomusuke.media_session.MediaSessionFlutterActivity
 
-class MainActivity : FlutterActivity()
+class MainActivity : MediaSessionFlutterActivity()
