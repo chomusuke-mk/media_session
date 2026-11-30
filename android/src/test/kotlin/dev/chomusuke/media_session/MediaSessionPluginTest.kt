@@ -1,9 +1,12 @@
 package dev.chomusuke.media_session
 
 import android.media.AudioManager
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -376,5 +379,18 @@ internal class MediaSessionPluginTest {
             state.copy(repeatMode = WireRepeatMode.ALL),
         )
         assertEquals(CommandButton.ICON_REPEAT_ALL, repeatAllSpecs[5].icon)
+    }
+
+    @Test
+    @OptIn(UnstableApi::class)
+    fun playbackServiceForegroundFallbackMatchesMedia3NotificationId() {
+        assertEquals(
+            "dev.chomusuke.media_session.STARTED_FOREGROUND",
+            MediaSessionPlaybackService.EXTRA_STARTED_FOREGROUND,
+        )
+        assertEquals(
+            1001,
+            DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID,
+        )
     }
 }

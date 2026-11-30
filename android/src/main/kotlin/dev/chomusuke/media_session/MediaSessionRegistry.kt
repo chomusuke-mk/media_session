@@ -39,6 +39,7 @@ internal object MediaSessionRegistry {
     private var flutterApi: MediaSessionFlutterApi? = null
     private var player: CallbackMedia3Player? = null
     private var service: MediaSessionPlaybackService? = null
+    private var serviceStartRequested = false
     private var focusCoordinator: AudioFocusCoordinator? = null
     private var artworkJob: Job? = null
 
@@ -135,6 +136,7 @@ internal object MediaSessionRegistry {
         coordinator.updateConfig(newConfig.audioFocus)
 
         ensurePlayer().updateAudioCategory(newConfig.audioFocus.category)
+        service?.ensureNotificationChannel(newConfig)
         NativeMediaLogger.info(TAG) {
             "Initialized Android Media3 registry (channel=${newConfig.androidNotificationChannelId})"
         }
@@ -295,10 +297,16 @@ internal object MediaSessionRegistry {
      * @param serviceInstance Running [MediaSessionPlaybackService] instance.
      */
     fun attachService(serviceInstance: MediaSessionPlaybackService) {
+        serviceStartRequested = false
         service = serviceInstance
+        if (playbackState.processingState == WireProcessingState.IDLE && !playbackState.playing) {
+            serviceInstance.stopSelfSafely()
+            return
+        }
         serviceInstance.updateMediaButtonPreferences(
             Media3CommandButtonFactory.buildCommandButtons(playbackState),
         )
+        serviceInstance.triggerNotificationUpdate()
     }
 
     /**
@@ -309,6 +317,7 @@ internal object MediaSessionRegistry {
     fun detachService(serviceInstance: MediaSessionPlaybackService) {
         if (service === serviceInstance) {
             service = null
+            serviceStartRequested = false
         }
     }
 
@@ -408,25 +417,35 @@ internal object MediaSessionRegistry {
     }
 
     private fun ensureServiceStarted() {
-        if (service != null) return
+        if (service != null || serviceStartRequested) return
         val ctx = appContext ?: return
         val intent = Intent(ctx, MediaSessionPlaybackService::class.java)
+        serviceStartRequested = true
         try {
+            ctx.startService(intent)
+        } catch (bgError: IllegalStateException) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                ctx.startForegroundService(intent)
-            } else {
-                ctx.startService(intent)
-            }
-        } catch (e: IllegalStateException) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                e is ForegroundServiceStartNotAllowedException
-            ) {
-                NativeMediaLogger.error(TAG) {
-                    "ForegroundService start blocked by OS background restriction: ${e.message}"
+                try {
+                    intent.putExtra(MediaSessionPlaybackService.EXTRA_STARTED_FOREGROUND, true)
+                    ctx.startForegroundService(intent)
+                } catch (fgError: IllegalStateException) {
+                    serviceStartRequested = false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        fgError is ForegroundServiceStartNotAllowedException
+                    ) {
+                        NativeMediaLogger.error(TAG) {
+                            "ForegroundService start blocked by OS background restriction: ${fgError.message}"
+                        }
+                    } else {
+                        NativeMediaLogger.error(TAG) {
+                            "Failed starting MediaSessionPlaybackService: ${fgError.message}"
+                        }
+                    }
                 }
             } else {
+                serviceStartRequested = false
                 NativeMediaLogger.error(TAG) {
-                    "Failed starting MediaSessionPlaybackService: ${e.message}"
+                    "Failed starting MediaSessionPlaybackService: ${bgError.message}"
                 }
             }
         }

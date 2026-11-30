@@ -5,9 +5,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Bundle
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -26,9 +29,12 @@ import com.google.common.util.concurrent.ListenableFuture
 @OptIn(UnstableApi::class)
 class MediaSessionPlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private var fallbackForegroundPosted = false
 
-    private companion object {
-        const val TAG = "PlaybackService"
+    internal companion object {
+        private const val TAG = "PlaybackService"
+        internal const val EXTRA_STARTED_FOREGROUND =
+            "dev.chomusuke.media_session.STARTED_FOREGROUND"
     }
 
     /** Creates the notification channel, notification provider, and Media3 session. */
@@ -56,9 +62,29 @@ class MediaSessionPlaybackService : MediaSessionService() {
         buildSessionActivityPendingIntent()?.let { pendingIntent ->
             sessionBuilder.setSessionActivity(pendingIntent)
         }
-        mediaSession = sessionBuilder.build()
+        val session = sessionBuilder.build()
+        mediaSession = session
+        addSession(session)
         MediaSessionRegistry.attachService(this)
         NativeMediaLogger.info(TAG) { "MediaSessionPlaybackService created" }
+    }
+
+    /**
+     * Immediately promotes a placeholder foreground notification when started via
+     * `startForegroundService` fallback, then delegates to [MediaSessionService].
+     *
+     * @param intent Incoming start [Intent].
+     * @param flags Delivery flags.
+     * @param startId Unique start request identifier.
+     * @return Start continuation mode defined by [MediaSessionService].
+     */
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.getBooleanExtra(EXTRA_STARTED_FOREGROUND, false) == true &&
+            !fallbackForegroundPosted
+        ) {
+            promoteFallbackForeground()
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     /**
@@ -93,9 +119,13 @@ class MediaSessionPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         MediaSessionRegistry.detachService(this)
         mediaSession?.run {
+            if (isSessionAdded(this)) {
+                removeSession(this)
+            }
             release()
         }
         mediaSession = null
+        fallbackForegroundPosted = false
         NativeMediaLogger.info(TAG) { "MediaSessionPlaybackService destroyed" }
         super.onDestroy()
     }
@@ -113,6 +143,12 @@ class MediaSessionPlaybackService : MediaSessionService() {
     /** Stops foreground promotion and terminates this service cleanly. */
     internal fun stopSelfSafely() {
         try {
+            mediaSession?.let { session ->
+                if (isSessionAdded(session)) {
+                    removeSession(session)
+                }
+            }
+            fallbackForegroundPosted = false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } else {
@@ -125,7 +161,7 @@ class MediaSessionPlaybackService : MediaSessionService() {
         }
     }
 
-    private fun ensureNotificationChannel(config: WireSessionConfig) {
+    internal fun ensureNotificationChannel(config: WireSessionConfig) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
@@ -137,6 +173,32 @@ class MediaSessionPlaybackService : MediaSessionService() {
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+    }
+
+    private fun promoteFallbackForeground() {
+        val config = MediaSessionRegistry.currentConfig()
+        ensureNotificationChannel(config)
+        val iconResId = resolveNotificationIcon(config.androidNotificationIcon)
+            .takeIf { it != 0 }
+            ?: androidx.media3.session.R.drawable.media_session_service_notification_ic_music_note
+        val builder = NotificationCompat.Builder(this, config.androidNotificationChannelId)
+            .setSmallIcon(iconResId)
+            .setContentTitle(config.androidNotificationChannelName)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+        buildSessionActivityPendingIntent()?.let { builder.setContentIntent(it) }
+        val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(
+            this,
+            DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID,
+            builder.build(),
+            foregroundType,
+        )
+        fallbackForegroundPosted = true
     }
 
     private fun resolveNotificationIcon(iconName: String?): Int {

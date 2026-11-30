@@ -99,7 +99,7 @@ Disabled levels short-circuit lazy closures before allocating strings or crossin
 
 ## Platform Setup Notes
 
-* **Android**: Extend `MediaSessionFlutterActivity` (optional, from `dev.chomusuke.media_session.MediaSessionFlutterActivity`) on your `MainActivity` so audio survives swiping the app task out of Recents via `FlutterEngineCache`. Ensure `POST_NOTIFICATIONS` is declared if targeting Android 13+. `android/consumer-rules.pro` is bundled automatically.
+* **Android**: Extend `MediaSessionFlutterActivity` (optional, from `dev.chomusuke.media_session.MediaSessionFlutterActivity`) on your `MainActivity` so audio survives swiping the app task out of Recents via `FlutterEngineCache`. Media playback notifications are allowed by default without runtime permission prompts on Android 13+. `android/consumer-rules.pro` is bundled automatically.
 * **iOS**: Add `<key>UIBackgroundModes</key><array><string>audio</string></array>` in `ios/Runner/Info.plist`.
 * **macOS**: Include `com.apple.security.network.client` in your entitlements if loading remote HTTP(S) cover images.
 * **Linux**: Pass `linuxDesktopEntry` matching your `.desktop` file basename so GNOME/KDE shells associate your app icon. Non-square artwork is center-cropped to 1:1 PNG automatically (`linuxNormalizeArtworkSquare: true`).
