@@ -145,17 +145,20 @@ abstract final class MediaNotificationActionResolver {
     MediaAction action,
     MediaPlaybackState state,
   ) {
+    if (action == MediaAction.skipToNext && !state.canGoNext) return false;
+    if (action == MediaAction.skipToPrevious && !state.canGoPrevious) {
+      return false;
+    }
+    if (state.isLive &&
+        (action == MediaAction.seek ||
+            action == MediaAction.seekForward ||
+            action == MediaAction.seekBackward)) {
+      return false;
+    }
     if (state.enabledActions.isEmpty) {
-      if (action == MediaAction.skipToNext) return state.canGoNext;
-      if (action == MediaAction.skipToPrevious) return state.canGoPrevious;
       return true;
     }
-    if (state.enabledActions.contains(action)) return true;
-    if (action == MediaAction.skipToNext && state.canGoNext) return true;
-    if (action == MediaAction.skipToPrevious && state.canGoPrevious) {
-      return true;
-    }
-    return false;
+    return state.enabledActions.contains(action);
   }
 
   static int _priorityScore(

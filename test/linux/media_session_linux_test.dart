@@ -640,6 +640,7 @@ void main() {
             playing: true,
             processingState: MediaProcessingState.ready,
             position: Duration(seconds: 3),
+            canGoNext: true,
             canGoPrevious: false,
             enabledActions: <MediaAction>{
               MediaAction.pause,
@@ -658,6 +659,14 @@ void main() {
         await liveLinux.flushPendingSignalsForTest();
 
         expect(await busNameExists(expectedBusName), isTrue);
+        expect(
+          (await remote.getProperty(
+            MprisDbusObject.playerInterface,
+            'CanGoNext',
+          ))
+              .asBoolean(),
+          isTrue,
+        );
         expect(
           (await remote.getProperty(
             MprisDbusObject.playerInterface,
@@ -687,6 +696,32 @@ void main() {
         );
         await Future<void>.delayed(const Duration(milliseconds: 20));
         expect(reconfiguredEvents, contains('reconf:pause'));
+
+        // Turning canGoNext false must disable CanGoNext even if skipToNext is
+        // still listed inside enabledActions.
+        await liveLinux.updatePlaybackState(
+          const MediaPlaybackState(
+            playing: false,
+            processingState: MediaProcessingState.ready,
+            position: Duration(seconds: 3),
+            canGoNext: false,
+            canGoPrevious: false,
+            enabledActions: <MediaAction>{
+              MediaAction.play,
+              MediaAction.pause,
+              MediaAction.skipToNext,
+            },
+          ),
+        );
+        await liveLinux.flushPendingSignalsForTest();
+        expect(
+          (await remote.getProperty(
+            MprisDbusObject.playerInterface,
+            'CanGoNext',
+          ))
+              .asBoolean(),
+          isFalse,
+        );
       } finally {
         await liveLinux.dispose();
         expect(await busNameExists('org.mpris.MediaPlayer2.media_session_test_$pid'), isFalse);

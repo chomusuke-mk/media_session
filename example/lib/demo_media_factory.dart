@@ -136,7 +136,7 @@ List<ExampleTrack> buildDemoTracks() {
       duration: const Duration(seconds: 20),
       artwork: MediaArtwork(
         Uri.parse(
-          'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80',
+          'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&h=400&q=80',
         ),
         mimeType: 'image/jpeg',
       ),

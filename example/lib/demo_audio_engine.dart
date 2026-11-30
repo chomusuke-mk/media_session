@@ -221,6 +221,9 @@ class MiniaudioDemoEngine extends DemoAudioEngine {
     if (player == null || _disposed) return;
     if (index != null && _tracks.isNotEmpty) {
       _currentIndex = index.clamp(0, _tracks.length - 1);
+      _position = Duration.zero;
+      _duration = currentTrack?.duration;
+      notifyListeners();
       await player.action.play(position: _currentIndex);
     } else {
       await player.action.play();
@@ -248,7 +251,16 @@ class MiniaudioDemoEngine extends DemoAudioEngine {
   Future<void> next() async => await _player?.action.next();
 
   @override
-  Future<void> previous() async => await _player?.action.previous();
+  Future<void> previous() async {
+    if (_repeatMode == MediaRepeatMode.all &&
+        _currentIndex == 0 &&
+        _tracks.length > 1 &&
+        _position <= const Duration(seconds: 3)) {
+      await play(index: _tracks.length - 1);
+      return;
+    }
+    await _player?.action.previous();
+  }
 
   @override
   Future<void> setRepeatMode(MediaRepeatMode mode) async {
@@ -258,11 +270,16 @@ class MiniaudioDemoEngine extends DemoAudioEngine {
       MediaRepeatMode.all => LoopMode.all,
     };
     await _player?.action.setLoopMode(loop);
+    _repeatMode = mode;
+    notifyListeners();
   }
 
   @override
-  Future<void> setShuffle(bool enabled) async =>
-      await _player?.action.setShuffle(enabled);
+  Future<void> setShuffle(bool enabled) async {
+    await _player?.action.setShuffle(enabled);
+    _isShuffled = enabled;
+    notifyListeners();
+  }
 
   @override
   Future<void> setSpeed(double speed) async =>

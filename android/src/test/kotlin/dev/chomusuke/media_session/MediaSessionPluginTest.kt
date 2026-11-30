@@ -248,6 +248,17 @@ internal class MediaSessionPluginTest {
             durationUs = C.TIME_UNSET,
         )
         assertFalse(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM in liveCommands)
+        assertFalse(Player.COMMAND_SEEK_FORWARD in liveCommands)
+        assertFalse(Player.COMMAND_SEEK_BACK in liveCommands)
+
+        val blockedNavCommands = Media3StateMapper.buildAvailableCommandIds(
+            state = state.copy(canGoNext = false, canGoPrevious = false),
+            durationUs = 120_000_000L,
+        )
+        assertFalse(Player.COMMAND_SEEK_TO_NEXT in blockedNavCommands)
+        assertFalse(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM in blockedNavCommands)
+        assertFalse(Player.COMMAND_SEEK_TO_PREVIOUS in blockedNavCommands)
+        assertFalse(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM in blockedNavCommands)
 
         val implicitSeekCommands = Media3StateMapper.buildAvailableCommandIds(
             state = state.copy(

@@ -106,6 +106,7 @@ TEST(WindowsSmtcLogicTest, ExtrapolatesClampsMapsCapabilitiesAndTimeline) {
   playing.enabled_actions = {
       SmtcAction::kPause,
       SmtcAction::kSeek,
+      SmtcAction::kSkipToNext,
       SmtcAction::kToggleLike,  // Ignored gracefully on SMTC
       SmtcAction::kSeekForward,
   };
@@ -123,6 +124,11 @@ TEST(WindowsSmtcLogicTest, ExtrapolatesClampsMapsCapabilitiesAndTimeline) {
   EXPECT_FALSE(caps.rewind);
   EXPECT_TRUE(caps.seek);
 
+  // Blocked navigation disables next even when kSkipToNext is listed.
+  SmtcStateInput blocked_next = playing;
+  blocked_next.can_go_next = false;
+  EXPECT_FALSE(ResolveCapabilities(blocked_next, 120000).next);
+
   const SmtcTimelineSnapshot timeline =
       BuildTimelineSnapshot(playing, 120000, 105000);
   EXPECT_TRUE(timeline.valid);
@@ -132,13 +138,17 @@ TEST(WindowsSmtcLogicTest, ExtrapolatesClampsMapsCapabilitiesAndTimeline) {
   EXPECT_EQ(timeline.min_seek_ms, 0);
   EXPECT_EQ(timeline.max_seek_ms, 120000);
 
-  // Live stream disables seek and timeline
+  // Live stream disables seek, seek steps, and timeline.
   SmtcStateInput live = playing;
   live.is_live = true;
   live.processing_state = SmtcProcessingState::kBuffering;
   live.playing = false;
+  live.enabled_actions.insert(SmtcAction::kSeekBackward);
   EXPECT_EQ(MapPlaybackStatus(live), SmtcPlaybackStatus::kChanging);
-  EXPECT_FALSE(ResolveCapabilities(live, 120000).seek);
+  const SmtcCapabilities live_caps = ResolveCapabilities(live, 120000);
+  EXPECT_FALSE(live_caps.seek);
+  EXPECT_FALSE(live_caps.fast_forward);
+  EXPECT_FALSE(live_caps.rewind);
   EXPECT_FALSE(BuildTimelineSnapshot(live, 120000, 105000).valid);
   EXPECT_EQ(ClampSeekPositionMs(-500, 120000), 0);
   EXPECT_EQ(ClampSeekPositionMs(250000, 120000), 120000);

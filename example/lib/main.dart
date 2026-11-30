@@ -292,6 +292,18 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
     }
   }
 
+  bool get _canGoNext {
+    if (_engine.tracks.length <= 1) return false;
+    return _engine.currentIndex < _engine.tracks.length - 1 ||
+        _engine.repeatMode == MediaRepeatMode.all;
+  }
+
+  bool get _canGoPrevious {
+    if (_engine.tracks.length <= 1) return false;
+    return _engine.currentIndex > 0 ||
+        _engine.repeatMode == MediaRepeatMode.all;
+  }
+
   MediaPlaybackState _buildPlaybackState(ExampleTrack? track) {
     final processing = _engine.errorMessage != null
         ? MediaProcessingState.error
@@ -303,14 +315,24 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
                 ? MediaProcessingState.ready
                 : MediaProcessingState.idle;
 
+    final isLive = track?.isLiveStream ?? false;
     final liked = track != null && _likedTrackIds.contains(track.id);
-    final hasQueueNav = _engine.tracks.length > 1;
+    final canGoNext =
+        _canGoNext && _enabledOptionalActions.contains(MediaAction.skipToNext);
+    final canGoPrevious = _canGoPrevious &&
+        _enabledOptionalActions.contains(MediaAction.skipToPrevious);
     final enabled = <MediaAction>{
       MediaAction.play,
       MediaAction.pause,
-      if (track != null && !track.isLiveStream) MediaAction.seek,
+      if (track != null && !isLive) MediaAction.seek,
       MediaAction.setSpeed,
-      ..._enabledOptionalActions,
+      for (final action in _enabledOptionalActions)
+        if ((action != MediaAction.skipToNext || canGoNext) &&
+            (action != MediaAction.skipToPrevious || canGoPrevious) &&
+            (!isLive ||
+                (action != MediaAction.seekForward &&
+                    action != MediaAction.seekBackward)))
+          action,
     };
 
     return MediaPlaybackState(
@@ -318,13 +340,13 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
       processingState: processing,
       position: _engine.position,
       speed: _engine.speed,
-      isLive: track?.isLiveStream ?? false,
+      isLive: isLive,
       isLiked: liked,
       repeatMode: _engine.repeatMode,
       shuffleEnabled: _engine.isShuffled,
       enabledActions: enabled,
-      canGoNext: hasQueueNav,
-      canGoPrevious: hasQueueNav,
+      canGoNext: canGoNext,
+      canGoPrevious: canGoPrevious,
     );
   }
 
@@ -354,11 +376,13 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
   }
 
   Future<void> _nextAndSync() async {
+    if (!_canGoNext) return;
     await _engine.next();
     await _syncSessionNow(forceItem: true, forceState: true, isSeek: true);
   }
 
   Future<void> _previousAndSync() async {
+    if (!_canGoPrevious) return;
     await _engine.previous();
     await _syncSessionNow(forceItem: true, forceState: true, isSeek: true);
   }
@@ -612,12 +636,14 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
                 children: <Widget>[
                   IconButton(
                     tooltip: 'Previous',
-                    onPressed: () => unawaited(_previousAndSync()),
+                    onPressed: _canGoPrevious
+                        ? () => unawaited(_previousAndSync())
+                        : null,
                     icon: const Icon(Icons.skip_previous),
                   ),
                   IconButton(
                     tooltip: 'Seek back 10s',
-                    onPressed: isLive
+                    onPressed: isLive || track == null
                         ? null
                         : () => unawaited(
                               _seekRelative(const Duration(seconds: -10)),
@@ -635,7 +661,7 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
                   ),
                   IconButton(
                     tooltip: 'Seek forward 10s',
-                    onPressed: isLive
+                    onPressed: isLive || track == null
                         ? null
                         : () => unawaited(
                               _seekRelative(const Duration(seconds: 10)),
@@ -644,12 +670,18 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
                   ),
                   IconButton(
                     tooltip: 'Next',
-                    onPressed: () => unawaited(_nextAndSync()),
+                    onPressed: _canGoNext
+                        ? () => unawaited(_nextAndSync())
+                        : null,
                     icon: const Icon(Icons.skip_next),
                   ),
                   IconButton(
                     tooltip: 'Stop',
-                    onPressed: () => unawaited(_stopAndSync()),
+                    onPressed: (_hasStartedPlayback ||
+                            _engine.isPlaying ||
+                            _engine.position > Duration.zero)
+                        ? () => unawaited(_stopAndSync())
+                        : null,
                     icon: const Icon(Icons.stop),
                   ),
                 ],

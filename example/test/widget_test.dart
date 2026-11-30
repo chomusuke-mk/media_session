@@ -141,14 +141,28 @@ class _FakeDemoAudioEngine extends DemoAudioEngine {
 
   @override
   Future<void> next() async {
-    _currentIndex = (_currentIndex + 1) % _tracks.length;
+    if (_tracks.isEmpty) return;
+    if (_currentIndex < _tracks.length - 1) {
+      _currentIndex++;
+    } else if (_repeatMode == MediaRepeatMode.all) {
+      _currentIndex = 0;
+    } else {
+      return;
+    }
     _position = Duration.zero;
     notifyListeners();
   }
 
   @override
   Future<void> previous() async {
-    _currentIndex = (_currentIndex - 1 + _tracks.length) % _tracks.length;
+    if (_tracks.isEmpty) return;
+    if (_currentIndex > 0) {
+      _currentIndex--;
+    } else if (_repeatMode == MediaRepeatMode.all) {
+      _currentIndex = _tracks.length - 1;
+    } else {
+      return;
+    }
     _position = Duration.zero;
     notifyListeners();
   }
@@ -204,6 +218,18 @@ void main() {
       expect(find.text('Widescreen Horizon (16:9)'), findsOneWidget);
       expect(find.text('Deep Focus Live Stream'), findsOneWidget);
 
+      // Track 0 with Repeat off must disable Previous and omit skipToPrevious.
+      expect(platform.lastState?.canGoPrevious, isFalse);
+      expect(platform.lastState?.canGoNext, isTrue);
+      expect(
+        platform.lastState?.enabledActions,
+        isNot(contains(MediaAction.skipToPrevious)),
+      );
+      final prevIconBtn = tester.widget<IconButton>(
+        find.widgetWithIcon(IconButton, Icons.skip_previous),
+      );
+      expect(prevIconBtn.onPressed, isNull);
+
       await tester.tap(find.text('Play'));
       await tester.pumpAndSettle();
       expect(engine.isPlaying, isTrue);
@@ -212,6 +238,13 @@ void main() {
       await tester.tap(find.byTooltip('Like'));
       await tester.pumpAndSettle();
       expect(platform.lastState?.isLiked, isTrue);
+
+      // Move to Track 1 so both Prev & Next are enabled for slot selection check.
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.skip_next));
+      await tester.pumpAndSettle();
+      expect(platform.lastItem?.id, 'track-horizon');
+      expect(platform.lastState?.canGoPrevious, isTrue);
+      expect(platform.lastState?.canGoNext, isTrue);
 
       // Disable both Prev and Next chips (for example in podcast mode) so the
       // smart selector automatically promotes Back and Fwd into primary slots.
@@ -258,6 +291,60 @@ void main() {
       expect(platform.lastResolved?.primary.length, 3);
       expect(platform.disposeCalls, 0);
 
+      // Re-enable Prev & Next chips, then verify live Track 2 & Repeat All.
+      await tester.ensureVisible(prevChip);
+      await tester.tap(prevChip);
+      await tester.ensureVisible(nextChip);
+      await tester.tap(nextChip);
+      await tester.pumpAndSettle();
+
+      final liveTile = find.text('Deep Focus Live Stream');
+      await tester.scrollUntilVisible(
+        liveTile,
+        -250.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(liveTile),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(liveTile);
+      await tester.pumpAndSettle();
+      expect(platform.lastItem?.id, 'track-live-radio');
+      expect(platform.lastState?.isLive, isTrue);
+      expect(platform.lastState?.canGoPrevious, isTrue);
+      expect(platform.lastState?.canGoNext, isFalse);
+      expect(
+        platform.lastState?.enabledActions,
+        isNot(contains(MediaAction.seek)),
+      );
+      expect(
+        platform.lastState?.enabledActions,
+        isNot(contains(MediaAction.seekForward)),
+      );
+      expect(
+        platform.lastState?.enabledActions,
+        isNot(contains(MediaAction.seekBackward)),
+      );
+
+      // Cycling Repeat mode to Repeat.all re-enables Next even on last track.
+      final repeatChip = find.text('Repeat: off');
+      await tester.scrollUntilVisible(
+        repeatChip,
+        -250.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(repeatChip),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(repeatChip);
+      await tester.pumpAndSettle();
+      expect(platform.lastState?.repeatMode, MediaRepeatMode.all);
+      expect(platform.lastState?.canGoNext, isTrue);
+
       // Select Widescreen Horizon (16:9 data: URI) after modifying actions:
       // session continues updating metadata & MemoryImage preserves Uint8List
       // object identity across position ticks without flickering.
@@ -267,7 +354,10 @@ void main() {
         -250.0,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.ensureVisible(horizonTile);
+      await Scrollable.ensureVisible(
+        tester.element(horizonTile),
+        alignment: 0.5,
+      );
       await tester.pumpAndSettle();
       await tester.tap(horizonTile);
       await tester.pumpAndSettle();
@@ -277,6 +367,10 @@ void main() {
         find.byType(Image),
         -250.0,
         scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(find.byType(Image).first),
+        alignment: 0.5,
       );
       await tester.pumpAndSettle();
 

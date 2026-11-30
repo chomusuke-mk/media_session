@@ -111,15 +111,15 @@ SmtcCapabilities ResolveCapabilities(
   caps.play = ContainsAction(state.enabled_actions, SmtcAction::kPlay);
   caps.pause = ContainsAction(state.enabled_actions, SmtcAction::kPause);
   caps.stop = ContainsAction(state.enabled_actions, SmtcAction::kStop);
-  caps.next = state.can_go_next ||
+  caps.next = state.can_go_next &&
               ContainsAction(state.enabled_actions, SmtcAction::kSkipToNext);
   caps.previous =
-      state.can_go_previous ||
+      state.can_go_previous &&
       ContainsAction(state.enabled_actions, SmtcAction::kSkipToPrevious);
   caps.fast_forward =
-      ContainsAction(state.enabled_actions, SmtcAction::kSeekForward);
+      !live && ContainsAction(state.enabled_actions, SmtcAction::kSeekForward);
   caps.rewind =
-      ContainsAction(state.enabled_actions, SmtcAction::kSeekBackward);
+      !live && ContainsAction(state.enabled_actions, SmtcAction::kSeekBackward);
   caps.seek = !live && ContainsAction(state.enabled_actions, SmtcAction::kSeek);
   caps.repeat =
       ContainsAction(state.enabled_actions, SmtcAction::kSetRepeatMode);

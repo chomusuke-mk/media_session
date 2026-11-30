@@ -139,10 +139,10 @@ internal object Media3StateMapper {
             commands.add(Player.COMMAND_SET_SPEED_AND_PITCH)
             commands.add(Player.COMMAND_SET_REPEAT_MODE)
             commands.add(Player.COMMAND_SET_SHUFFLE_MODE)
-            if (WireMediaAction.SEEK_FORWARD in configuredButtons) {
+            if (!state.isLive && WireMediaAction.SEEK_FORWARD in configuredButtons) {
                 commands.add(Player.COMMAND_SEEK_FORWARD)
             }
-            if (WireMediaAction.SEEK_BACKWARD in configuredButtons) {
+            if (!state.isLive && WireMediaAction.SEEK_BACKWARD in configuredButtons) {
                 commands.add(Player.COMMAND_SEEK_BACK)
             }
             if (hasSeekableDuration) {
@@ -169,29 +169,25 @@ internal object Media3StateMapper {
                     commands.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
                     commands.add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
                 }
-                WireMediaAction.SKIP_TO_NEXT -> {
+                WireMediaAction.SKIP_TO_NEXT -> if (state.canGoNext) {
                     commands.add(Player.COMMAND_SEEK_TO_NEXT)
                     commands.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                 }
-                WireMediaAction.SKIP_TO_PREVIOUS -> {
+                WireMediaAction.SKIP_TO_PREVIOUS -> if (state.canGoPrevious) {
                     commands.add(Player.COMMAND_SEEK_TO_PREVIOUS)
                     commands.add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
                 }
-                WireMediaAction.SEEK_FORWARD -> commands.add(Player.COMMAND_SEEK_FORWARD)
-                WireMediaAction.SEEK_BACKWARD -> commands.add(Player.COMMAND_SEEK_BACK)
+                WireMediaAction.SEEK_FORWARD -> if (!state.isLive) {
+                    commands.add(Player.COMMAND_SEEK_FORWARD)
+                }
+                WireMediaAction.SEEK_BACKWARD -> if (!state.isLive) {
+                    commands.add(Player.COMMAND_SEEK_BACK)
+                }
                 WireMediaAction.TOGGLE_LIKE -> Unit
                 WireMediaAction.SET_SPEED -> commands.add(Player.COMMAND_SET_SPEED_AND_PITCH)
                 WireMediaAction.SET_REPEAT_MODE -> commands.add(Player.COMMAND_SET_REPEAT_MODE)
                 WireMediaAction.SET_SHUFFLE -> commands.add(Player.COMMAND_SET_SHUFFLE_MODE)
             }
-        }
-        if (state.canGoNext) {
-            commands.add(Player.COMMAND_SEEK_TO_NEXT)
-            commands.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
-        }
-        if (state.canGoPrevious) {
-            commands.add(Player.COMMAND_SEEK_TO_PREVIOUS)
-            commands.add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
         }
         return commands
     }

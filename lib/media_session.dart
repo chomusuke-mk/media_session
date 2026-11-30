@@ -210,30 +210,43 @@ class MediaSession<T> {
     );
 
     final implemented = _delegate?.implementedActions;
+    final hasExplicitActions = state.enabledActions.isNotEmpty;
+    final nextPermitted = !hasExplicitActions ||
+        state.enabledActions.contains(MediaAction.skipToNext);
+    final prevPermitted = !hasExplicitActions ||
+        state.enabledActions.contains(MediaAction.skipToPrevious);
+    final effectiveCanGoNext = state.canGoNext &&
+        nextPermitted &&
+        (implemented == null || implemented.contains(MediaAction.skipToNext));
+    final effectiveCanGoPrevious = state.canGoPrevious &&
+        prevPermitted &&
+        (implemented == null ||
+            implemented.contains(MediaAction.skipToPrevious));
+
     final Set<MediaAction> effectiveEnabled;
-    final bool effectiveCanGoNext;
-    final bool effectiveCanGoPrevious;
-    if (implemented == null) {
+    if (!hasExplicitActions && implemented == null) {
       effectiveEnabled = state.enabledActions;
-      effectiveCanGoNext = state.canGoNext;
-      effectiveCanGoPrevious = state.canGoPrevious;
     } else {
-      effectiveCanGoNext =
-          state.canGoNext && implemented.contains(MediaAction.skipToNext);
-      effectiveCanGoPrevious =
-          state.canGoPrevious && implemented.contains(MediaAction.skipToPrevious);
-      if (state.enabledActions.isEmpty) {
-        effectiveEnabled = implemented
-            .where(
-              (action) =>
-                  (action != MediaAction.skipToNext || effectiveCanGoNext) &&
-                  (action != MediaAction.skipToPrevious ||
-                      effectiveCanGoPrevious),
-            )
-            .toSet();
-      } else {
-        effectiveEnabled = state.enabledActions.intersection(implemented);
-      }
+      final baseEnabled = hasExplicitActions
+          ? (implemented == null
+              ? state.enabledActions
+              : state.enabledActions.intersection(implemented))
+          : implemented!;
+      effectiveEnabled = baseEnabled.where((action) {
+        if (action == MediaAction.skipToNext && !effectiveCanGoNext) {
+          return false;
+        }
+        if (action == MediaAction.skipToPrevious && !effectiveCanGoPrevious) {
+          return false;
+        }
+        if (effectiveIsLive &&
+            (action == MediaAction.seek ||
+                action == MediaAction.seekForward ||
+                action == MediaAction.seekBackward)) {
+          return false;
+        }
+        return true;
+      }).toSet();
     }
 
     final normalizedState = state.copyWith(

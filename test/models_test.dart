@@ -256,6 +256,7 @@ void main() {
       final configB = configA.copyWith(
         androidNotificationIcon: 'drawable/ic_media',
         linuxDesktopEntry: 'tachyon',
+        webNormalizeArtworkSquare: true,
         notificationActions: const <MediaAction>[
           MediaAction.toggleLike,
           MediaAction.play,
@@ -266,6 +267,7 @@ void main() {
       final cleared = configB.copyWith(
         androidNotificationIcon: null,
         linuxDesktopEntry: null,
+        webNormalizeArtworkSquare: null,
         notificationActions: null,
         maxNotificationActions: 5,
         logLevel: null,
@@ -279,14 +281,17 @@ void main() {
           begin: true,
         )),
       );
+      expect(configA.webNormalizeArtworkSquare, isNull);
       expect(configB.androidNotificationIcon, 'drawable/ic_media');
       expect(configB.linuxDesktopEntry, 'tachyon');
+      expect(configB.webNormalizeArtworkSquare, isTrue);
       expect(
         configB.notificationActions,
         const <MediaAction>[MediaAction.toggleLike, MediaAction.play],
       );
       expect(configB.maxNotificationActions, 4);
       expect(configB.logLevel, MediaSessionLogLevel.verbose);
+      expect(cleared.webNormalizeArtworkSquare, isNull);
       expect(cleared, equals(configA));
     });
   });

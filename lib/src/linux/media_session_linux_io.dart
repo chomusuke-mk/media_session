@@ -146,13 +146,15 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
   @override
   bool get canGoNext =>
       _hasActiveSession &&
-      (_playbackState.canGoNext ||
+      _playbackState.canGoNext &&
+      (_playbackState.enabledActions.isEmpty ||
           _playbackState.enabledActions.contains(MediaAction.skipToNext));
 
   @override
   bool get canGoPrevious =>
       _hasActiveSession &&
-      (_playbackState.canGoPrevious ||
+      _playbackState.canGoPrevious &&
+      (_playbackState.enabledActions.isEmpty ||
           _playbackState.enabledActions.contains(MediaAction.skipToPrevious));
 
   @override
@@ -172,10 +174,11 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
   @override
   bool get canSeek =>
       _hasActiveSession &&
-      (_playbackState.enabledActions.contains(MediaAction.seek) ||
-          (!_playbackState.isLive &&
-              _currentItem?.duration != null &&
-              _currentItem!.duration! > Duration.zero));
+      !_playbackState.isLive &&
+      _currentItem?.duration != null &&
+      _currentItem!.duration! > Duration.zero &&
+      (_playbackState.enabledActions.isEmpty ||
+          _playbackState.enabledActions.contains(MediaAction.seek));
 
   @override
   DBusObjectPath get currentTrackObjectPath {

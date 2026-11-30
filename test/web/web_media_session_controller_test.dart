@@ -9,13 +9,16 @@ class _FakeWebBridge implements WebMediaSessionBridge {
   _FakeWebBridge({
     this.supported = true,
     this.crossOriginIsolated = false,
+    this.autoNormalize = false,
     this.onFetchArtworkBlobUrl,
   });
 
   final bool supported;
   final bool crossOriginIsolated;
+  final bool autoNormalize;
   bool throwOnCreateBlob = false;
-  Future<WebFetchedArtworkBlob?> Function(String url)? onFetchArtworkBlobUrl;
+  Future<WebFetchedArtworkBlob?> Function(String url, bool normalizeSquare)?
+      onFetchArtworkBlobUrl;
 
   final List<String> ops = <String>[];
   final Map<String, WebMediaActionHandler?> handlers =
@@ -23,14 +26,27 @@ class _FakeWebBridge implements WebMediaSessionBridge {
   final List<String> createdBlobs = <String>[];
   final List<String> fetchedUrls = <String>[];
   final List<String> revokedBlobs = <String>[];
-  final List<({String title, String? artist, String? artworkSrc, String? artworkMimeType})>
-      metadataHistory =
-      <({String title, String? artist, String? artworkSrc, String? artworkMimeType})>[];
+  final List<
+      ({
+        String title,
+        String? artist,
+        String? artworkSrc,
+        String? artworkMimeType,
+        String? artworkSizes,
+      })> metadataHistory = <({
+    String title,
+    String? artist,
+    String? artworkSrc,
+    String? artworkMimeType,
+    String? artworkSizes,
+  })>[];
 
   String? lastTitle;
   String? lastArtist;
   String? lastArtworkSrc;
   String? lastArtworkMimeType;
+  String? lastArtworkSizes;
+  bool? lastNormalizeSquare;
   String? lastPlaybackState;
   ({double duration, double rate, double position})? lastPositionState;
   int clearMetadataCount = 0;
@@ -44,11 +60,15 @@ class _FakeWebBridge implements WebMediaSessionBridge {
   bool get isCrossOriginIsolated => crossOriginIsolated;
 
   @override
+  bool get shouldAutoNormalizeSquareArtwork => autoNormalize;
+
+  @override
   void setMetadata({
     required String title,
     String? artist,
     String? artworkSrc,
     String? artworkMimeType,
+    String? artworkSizes,
   }) {
     ops.add('setMetadata');
     metadataHistory.add((
@@ -56,11 +76,13 @@ class _FakeWebBridge implements WebMediaSessionBridge {
       artist: artist,
       artworkSrc: artworkSrc,
       artworkMimeType: artworkMimeType,
+      artworkSizes: artworkSizes,
     ));
     lastTitle = title;
     lastArtist = artist;
     lastArtworkSrc = artworkSrc;
     lastArtworkMimeType = artworkMimeType;
+    lastArtworkSizes = artworkSizes;
   }
 
   @override
@@ -71,6 +93,7 @@ class _FakeWebBridge implements WebMediaSessionBridge {
     lastArtist = null;
     lastArtworkSrc = null;
     lastArtworkMimeType = null;
+    lastArtworkSizes = null;
   }
 
   @override
@@ -122,15 +145,44 @@ class _FakeWebBridge implements WebMediaSessionBridge {
   }
 
   @override
-  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(String url) async {
-    ops.add('fetchArtwork:$url');
+  Future<WebFetchedArtworkBlob?> prepareByteArtwork(
+    Uint8List bytes, {
+    String? mimeType,
+    required bool normalizeSquare,
+  }) async {
+    lastNormalizeSquare = normalizeSquare;
+    ops.add('prepareBytes:${mimeType ?? 'unknown'}:norm=$normalizeSquare');
+    if (throwOnCreateBlob) {
+      return null;
+    }
+    final url = 'blob:fake/${_nextBlobId++}:${mimeType ?? 'unknown'}';
+    ops.add('createBlob:$url');
+    createdBlobs.add(url);
+    return (
+      blobUrl: url,
+      mimeType: mimeType,
+      sizes: normalizeSquare ? '128x128' : null,
+    );
+  }
+
+  @override
+  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(
+    String url, {
+    required bool normalizeSquare,
+  }) async {
+    lastNormalizeSquare = normalizeSquare;
+    ops.add('fetchArtwork:$url:norm=$normalizeSquare');
     fetchedUrls.add(url);
     if (onFetchArtworkBlobUrl != null) {
-      return onFetchArtworkBlobUrl!(url);
+      return onFetchArtworkBlobUrl!(url, normalizeSquare);
     }
     final blobUrl = 'blob:fetched/${_nextBlobId++}';
     createdBlobs.add(blobUrl);
-    return (blobUrl: blobUrl, mimeType: 'image/jpeg');
+    return (
+      blobUrl: blobUrl,
+      mimeType: 'image/jpeg',
+      sizes: normalizeSquare ? '400x400' : null,
+    );
   }
 
   @override
@@ -355,6 +407,7 @@ void main() {
             MediaAction.pause,
             MediaAction.seek,
             MediaAction.seekForward,
+            MediaAction.skipToNext,
           },
         ),
       );
@@ -489,13 +542,15 @@ void main() {
       final firstCompleter = Completer<WebFetchedArtworkBlob?>();
       final isolatedBridge = _FakeWebBridge(
         crossOriginIsolated: true,
-        onFetchArtworkBlobUrl: (url) {
+        onFetchArtworkBlobUrl: (url, _) {
           if (url.endsWith('/first.jpg')) {
             return firstCompleter.future;
           }
-          return Future<WebFetchedArtworkBlob?>.value(
-            (blobUrl: 'blob:fetched/second', mimeType: 'image/png'),
-          );
+          return Future<WebFetchedArtworkBlob?>.value((
+            blobUrl: 'blob:fetched/second',
+            mimeType: 'image/png',
+            sizes: '256x256',
+          ));
         },
       );
       final isolatedController = WebMediaSessionController(
@@ -527,9 +582,11 @@ void main() {
       expect(isolatedBridge.lastArtworkSrc, 'blob:fetched/second');
 
       // Stale first fetch resolves now: must be revoked immediately without overwriting.
-      firstCompleter.complete(
-        (blobUrl: 'blob:fetched/stale', mimeType: 'image/jpeg'),
-      );
+      firstCompleter.complete((
+        blobUrl: 'blob:fetched/stale',
+        mimeType: 'image/jpeg',
+        sizes: '256x256',
+      ));
       await pumpEventQueue();
 
       expect(isolatedBridge.lastTitle, 'Track 2');
@@ -544,7 +601,7 @@ void main() {
         () async {
       final isolatedBridge = _FakeWebBridge(
         crossOriginIsolated: true,
-        onFetchArtworkBlobUrl: (_) async => null,
+        onFetchArtworkBlobUrl: (_, __) async => null,
       );
       final isolatedController = WebMediaSessionController(
         bridge: isolatedBridge,
@@ -572,6 +629,145 @@ void main() {
         'https://cdn.example.com/corp-image.jpg',
       );
       expect(isolatedBridge.lastArtworkMimeType, 'image/jpeg');
+    });
+
+    test('unregisters blocked next/prev and live seek actions strictly',
+        () async {
+      await controller.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+      await controller.updateItem(
+        MediaItem<Object?>(
+          id: 'queue-item',
+          title: 'Track 1',
+          duration: const Duration(seconds: 60),
+        ),
+      );
+
+      await controller.updatePlaybackState(
+        const MediaPlaybackState(
+          playing: true,
+          processingState: MediaProcessingState.ready,
+          canGoNext: true,
+          canGoPrevious: false,
+          enabledActions: <MediaAction>{
+            MediaAction.play,
+            MediaAction.pause,
+            MediaAction.skipToNext,
+            MediaAction.skipToPrevious,
+            MediaAction.seek,
+            MediaAction.seekForward,
+            MediaAction.seekBackward,
+          },
+        ),
+      );
+      expect(controller.debugRegisteredActions, contains('nexttrack'));
+      expect(controller.debugRegisteredActions, isNot(contains('previoustrack')));
+      expect(
+        controller.debugRegisteredActions,
+        containsAll(<String>['seekto', 'seekforward', 'seekbackward']),
+      );
+
+      await controller.updatePlaybackState(
+        const MediaPlaybackState(
+          playing: true,
+          processingState: MediaProcessingState.ready,
+          isLive: true,
+          canGoNext: false,
+          canGoPrevious: true,
+          enabledActions: <MediaAction>{
+            MediaAction.play,
+            MediaAction.pause,
+            MediaAction.skipToNext,
+            MediaAction.skipToPrevious,
+            MediaAction.seek,
+            MediaAction.seekForward,
+            MediaAction.seekBackward,
+          },
+        ),
+      );
+      expect(controller.debugRegisteredActions, contains('previoustrack'));
+      expect(controller.debugRegisteredActions, isNot(contains('nexttrack')));
+      expect(controller.debugRegisteredActions, isNot(contains('seekto')));
+      expect(controller.debugRegisteredActions, isNot(contains('seekforward')));
+      expect(controller.debugRegisteredActions, isNot(contains('seekbackward')));
+    });
+
+    test('normalizes data URI & bytes by host auto-detection vs explicit override',
+        () async {
+      // Linux host auto mode (webNormalizeArtworkSquare: null): crops 1:1.
+      final linuxAutoBridge = _FakeWebBridge(autoNormalize: true);
+      final linuxController = WebMediaSessionController(
+        bridge: linuxAutoBridge,
+        clock: () => clockNow,
+      );
+      await linuxController.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+
+      await linuxController.updateItem(
+        MediaItem<Object?>(
+          id: 'data-1',
+          title: 'Horizon 16:9',
+          artwork: MediaArtwork('data:image/png;base64,AAAA'),
+        ),
+      );
+      expect(linuxAutoBridge.fetchedUrls, <String>['data:image/png;base64,AAAA']);
+      expect(linuxAutoBridge.lastNormalizeSquare, isTrue);
+      expect(linuxAutoBridge.lastArtworkSrc, 'blob:fetched/1');
+      expect(linuxAutoBridge.lastArtworkSizes, '400x400');
+
+      // Windows/macOS/Android auto mode (autoNormalize: false): preserves aspect ratio.
+      final windowsAutoBridge = _FakeWebBridge(autoNormalize: false);
+      final windowsController = WebMediaSessionController(
+        bridge: windowsAutoBridge,
+        clock: () => clockNow,
+      );
+      await windowsController.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+
+      await windowsController.updateItem(
+        MediaItem<Object?>(
+          id: 'data-win',
+          title: 'Horizon Windows',
+          artwork: MediaArtwork('data:image/png;base64,AAAA'),
+        ),
+      );
+      expect(windowsAutoBridge.fetchedUrls, isEmpty);
+      expect(windowsAutoBridge.lastArtworkSrc, 'data:image/png;base64,AAAA');
+      expect(windowsAutoBridge.lastArtworkSizes, isNull);
+
+      await windowsController.updateItem(
+        MediaItem<Object?>(
+          id: 'bytes-win',
+          title: 'Raw Rect Windows',
+          artwork: MediaArtwork(Uint8List.fromList(<int>[0x89, 0x50, 0x4e, 0x47])),
+        ),
+      );
+      expect(windowsAutoBridge.lastNormalizeSquare, isFalse);
+      expect(windowsAutoBridge.lastArtworkSizes, isNull);
+
+      // Explicit webNormalizeArtworkSquare: true forces 1:1 even on Windows.
+      await windowsController.initialize(
+        config: const MediaSessionConfig(webNormalizeArtworkSquare: true),
+        callbacks: buildCallbacks(),
+      );
+      await windowsController.updateItem(
+        MediaItem<Object?>(
+          id: 'bytes-win-forced',
+          title: 'Raw Square Forced',
+          artwork: MediaArtwork(Uint8List.fromList(<int>[0x89, 0x50, 0x4e, 0x47])),
+        ),
+      );
+      expect(windowsAutoBridge.lastNormalizeSquare, isTrue);
+      expect(windowsAutoBridge.lastArtworkSizes, '128x128');
+
+      await linuxController.dispose();
+      await windowsController.dispose();
     });
   });
 }

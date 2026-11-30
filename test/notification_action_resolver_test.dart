@@ -138,6 +138,66 @@ void main() {
       ]);
       expect(resolved.overflow, isEmpty);
     });
+
+    test('disables skipToPrevious/skipToNext when canGoPrevious/canGoNext are false and disables live seek',
+        () {
+      final firstTrackResolved = MediaNotificationActionResolver.resolve(
+        state: const MediaPlaybackState(
+          playing: true,
+          processingState: MediaProcessingState.ready,
+          canGoNext: true,
+          canGoPrevious: false,
+          enabledActions: <MediaAction>{
+            MediaAction.play,
+            MediaAction.pause,
+            MediaAction.skipToPrevious,
+            MediaAction.skipToNext,
+            MediaAction.seekForward,
+          },
+        ),
+        implementedActions: const <MediaAction>{
+          MediaAction.play,
+          MediaAction.pause,
+          MediaAction.skipToPrevious,
+          MediaAction.skipToNext,
+          MediaAction.seekForward,
+        },
+      );
+      expect(
+        firstTrackResolved.primary,
+        const <MediaAction>[
+          MediaAction.pause,
+          MediaAction.seekForward,
+          MediaAction.skipToNext,
+        ],
+      );
+
+      final liveLastTrackResolved = MediaNotificationActionResolver.resolve(
+        state: const MediaPlaybackState(
+          playing: true,
+          processingState: MediaProcessingState.ready,
+          isLive: true,
+          canGoNext: false,
+          canGoPrevious: true,
+          enabledActions: <MediaAction>{
+            MediaAction.pause,
+            MediaAction.skipToPrevious,
+            MediaAction.skipToNext,
+            MediaAction.seekBackward,
+            MediaAction.seekForward,
+            MediaAction.toggleLike,
+          },
+        ),
+      );
+      expect(
+        liveLastTrackResolved.primary,
+        const <MediaAction>[
+          MediaAction.toggleLike,
+          MediaAction.skipToPrevious,
+          MediaAction.pause,
+        ],
+      );
+    });
   });
 
   group('MediaSessionDelegate.callbacks auto-filtering', () {

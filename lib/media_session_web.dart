@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_web_plugins/flutter_web_plugins.dart';
@@ -75,6 +77,9 @@ class MediaSessionWeb extends MediaSessionPlatform {
 }
 
 final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
+  static const int _maxNormalizedSquarePx = 512;
+  static const double _squareAspectTolerance = 1.02;
+
   web.MediaSession? get _session {
     if (!isSupported) return null;
     return web.window.navigator.mediaSession;
@@ -104,22 +109,50 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
   }
 
   @override
+  bool get shouldAutoNormalizeSquareArtwork =>
+      defaultTargetPlatform == TargetPlatform.linux;
+
+  @override
   void setMetadata({
     required String title,
     String? artist,
     String? artworkSrc,
     String? artworkMimeType,
+    String? artworkSizes,
   }) {
     final session = _session;
     if (session == null) return;
 
     final artworkList = <web.MediaImage>[];
     if (artworkSrc != null && artworkSrc.isNotEmpty) {
-      artworkList.add(
-        artworkMimeType != null && artworkMimeType.isNotEmpty
-            ? web.MediaImage(src: artworkSrc, type: artworkMimeType)
-            : web.MediaImage(src: artworkSrc),
-      );
+      if (artworkMimeType != null &&
+          artworkMimeType.isNotEmpty &&
+          artworkSizes != null &&
+          artworkSizes.isNotEmpty) {
+        artworkList.add(
+          web.MediaImage(
+            src: artworkSrc,
+            type: artworkMimeType,
+            sizes: artworkSizes,
+          ),
+        );
+      } else if (artworkMimeType != null && artworkMimeType.isNotEmpty) {
+        artworkList.add(
+          web.MediaImage(
+            src: artworkSrc,
+            type: artworkMimeType,
+          ),
+        );
+      } else if (artworkSizes != null && artworkSizes.isNotEmpty) {
+        artworkList.add(
+          web.MediaImage(
+            src: artworkSrc,
+            sizes: artworkSizes,
+          ),
+        );
+      } else {
+        artworkList.add(web.MediaImage(src: artworkSrc));
+      }
     }
 
     try {
@@ -244,30 +277,168 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
   }
 
   @override
-  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(String url) async {
+  Future<WebFetchedArtworkBlob?> prepareByteArtwork(
+    Uint8List bytes, {
+    String? mimeType,
+    required bool normalizeSquare,
+  }) async {
+    final parts = <web.BlobPart>[_toJsUint8Array(bytes)].toJS;
+    final cleanMime = mimeType?.trim();
+    final blob = (cleanMime != null && cleanMime.isNotEmpty)
+        ? web.Blob(parts, web.BlobPropertyBag(type: cleanMime))
+        : web.Blob(parts);
+    return _normalizeBlobToSquare(
+      blob,
+      fallbackMimeType: cleanMime,
+      normalizeSquare: normalizeSquare,
+    );
+  }
+
+  @override
+  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(
+    String url, {
+    required bool normalizeSquare,
+  }) async {
     try {
-      final response = await web.window
-          .fetch(
-            url.toJS,
-            web.RequestInit(mode: 'cors', credentials: 'omit'),
-          )
+      final isDataUri = url.trim().toLowerCase().startsWith('data:');
+      final response = await (isDataUri
+              ? web.window.fetch(url.toJS)
+              : web.window.fetch(
+                  url.toJS,
+                  web.RequestInit(mode: 'cors', credentials: 'omit'),
+                ))
           .toDart;
       if (!response.ok) return null;
       final blob = await response.blob().toDart;
       if (blob.size <= 0) return null;
-      final blobUrl = web.URL.createObjectURL(blob);
-      final detectedType = blob.type.trim();
-      return (
-        blobUrl: blobUrl,
-        mimeType: detectedType.isNotEmpty ? detectedType : null,
+      return await _normalizeBlobToSquare(
+        blob,
+        normalizeSquare: normalizeSquare,
       );
     } catch (e) {
       MediaSessionLogger.debug(
-        'Skipping CORS blob resolution for artwork "$url": $e',
+        'Skipping blob resolution for artwork "$url": $e',
         tag: 'web',
       );
       return null;
     }
+  }
+
+  Future<WebFetchedArtworkBlob> _normalizeBlobToSquare(
+    web.Blob blob, {
+    String? fallbackMimeType,
+    required bool normalizeSquare,
+  }) async {
+    final rawType = blob.type.trim();
+    final effectiveMime = rawType.isNotEmpty ? rawType : fallbackMimeType;
+    if (!normalizeSquare) {
+      return (
+        blobUrl: web.URL.createObjectURL(blob),
+        mimeType: effectiveMime,
+        sizes: null,
+      );
+    }
+
+    web.ImageBitmap? bitmap;
+    try {
+      bitmap = await web.window.createImageBitmap(blob).toDart;
+      final width = bitmap.width;
+      final height = bitmap.height;
+      if (width <= 0 || height <= 0) {
+        return (
+          blobUrl: web.URL.createObjectURL(blob),
+          mimeType: effectiveMime,
+          sizes: null,
+        );
+      }
+
+      final minSide = math.min(width, height);
+      final maxSide = math.max(width, height);
+      if (maxSide <= _maxNormalizedSquarePx &&
+          (maxSide / minSide) <= _squareAspectTolerance) {
+        return (
+          blobUrl: web.URL.createObjectURL(blob),
+          mimeType: effectiveMime,
+          sizes: '${width}x$height',
+        );
+      }
+
+      final targetSide = math.min(minSide, _maxNormalizedSquarePx);
+      final sx = (width - minSide) / 2.0;
+      final sy = (height - minSide) / 2.0;
+      final canvas = web.HTMLCanvasElement()
+        ..width = targetSide
+        ..height = targetSide;
+      final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+      if (ctx == null) {
+        return (
+          blobUrl: web.URL.createObjectURL(blob),
+          mimeType: effectiveMime,
+          sizes: null,
+        );
+      }
+      ctx.drawImage(
+        bitmap,
+        sx,
+        sy,
+        minSide,
+        minSide,
+        0,
+        0,
+        targetSide,
+        targetSide,
+      );
+
+      final outMime = (effectiveMime?.toLowerCase() == 'image/jpeg')
+          ? 'image/jpeg'
+          : 'image/png';
+      final croppedBlob = await _canvasToBlob(canvas, outMime);
+      if (croppedBlob == null || croppedBlob.size <= 0) {
+        return (
+          blobUrl: web.URL.createObjectURL(blob),
+          mimeType: effectiveMime,
+          sizes: null,
+        );
+      }
+      final croppedType = croppedBlob.type.trim();
+      return (
+        blobUrl: web.URL.createObjectURL(croppedBlob),
+        mimeType: croppedType.isNotEmpty ? croppedType : outMime,
+        sizes: '${targetSide}x$targetSide',
+      );
+    } catch (e) {
+      MediaSessionLogger.debug(
+        'Skipping square normalization on Web: $e',
+        tag: 'web',
+      );
+      return (
+        blobUrl: web.URL.createObjectURL(blob),
+        mimeType: effectiveMime,
+        sizes: null,
+      );
+    } finally {
+      try {
+        bitmap?.close();
+      } catch (_) {}
+    }
+  }
+
+  static Future<web.Blob?> _canvasToBlob(
+    web.HTMLCanvasElement canvas,
+    String mimeType,
+  ) {
+    final completer = Completer<web.Blob?>();
+    final callback = ((web.Blob? blob) {
+      if (!completer.isCompleted) {
+        completer.complete(blob);
+      }
+    }).toJS;
+    if (mimeType == 'image/jpeg') {
+      canvas.toBlob(callback, mimeType, 0.92.toJS);
+    } else {
+      canvas.toBlob(callback, mimeType);
+    }
+    return completer.future;
   }
 
   @override

@@ -465,5 +465,56 @@ void main() {
       await session2.dispose();
       expect(platform.disposeCalls, 1);
     });
+
+    test('strips skipToNext/Previous when blocked and strips seek actions when live',
+        () async {
+      await session.initialize(delegate: delegate);
+      await session.updateItem(
+        MediaItem<int>(
+          id: 'live-track',
+          title: 'Live Station',
+          data: 7,
+        ),
+      );
+
+      await session.updatePlaybackState(
+        const MediaPlaybackState(
+          playing: true,
+          processingState: MediaProcessingState.ready,
+          canGoNext: false,
+          canGoPrevious: false,
+          enabledActions: <MediaAction>{
+            MediaAction.play,
+            MediaAction.pause,
+            MediaAction.seek,
+            MediaAction.seekForward,
+            MediaAction.seekBackward,
+            MediaAction.skipToNext,
+            MediaAction.skipToPrevious,
+            MediaAction.toggleLike,
+          },
+        ),
+      );
+
+      final syncedState = platform.states.last.$1;
+      expect(syncedState.isLive, isTrue);
+      expect(syncedState.canGoNext, isFalse);
+      expect(syncedState.canGoPrevious, isFalse);
+      expect(
+        syncedState.enabledActions,
+        const <MediaAction>{
+          MediaAction.play,
+          MediaAction.pause,
+          MediaAction.toggleLike,
+        },
+      );
+      expect(
+        platform.resolvedActionsHistory.last?.primary,
+        const <MediaAction>[
+          MediaAction.toggleLike,
+          MediaAction.pause,
+        ],
+      );
+    });
   });
 }

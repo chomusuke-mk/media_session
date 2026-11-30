@@ -105,25 +105,27 @@ void main() {
       expect(wireItem.artworkMimeType, 'image/webp');
 
       final anchor = DateTime.utc(2026, 11, 29, 15, 30, 0);
+      final baseState = MediaPlaybackState(
+        playing: true,
+        processingState: MediaProcessingState.ready,
+        position: const Duration(seconds: 42),
+        bufferedPosition: const Duration(seconds: 60),
+        positionUpdatedAt: anchor,
+        speed: 1.25,
+        isLive: false,
+        isLiked: true,
+        repeatMode: MediaRepeatMode.all,
+        shuffleEnabled: true,
+        enabledActions: const <MediaAction>{
+          MediaAction.pause,
+          MediaAction.seek,
+          MediaAction.skipToNext,
+          MediaAction.toggleLike,
+        },
+        canGoNext: true,
+      );
       final wireState = PigeonMapper.toWirePlaybackState(
-        MediaPlaybackState(
-          playing: true,
-          processingState: MediaProcessingState.ready,
-          position: const Duration(seconds: 42),
-          bufferedPosition: const Duration(seconds: 60),
-          positionUpdatedAt: anchor,
-          speed: 1.25,
-          isLive: false,
-          isLiked: true,
-          repeatMode: MediaRepeatMode.all,
-          shuffleEnabled: true,
-          enabledActions: const <MediaAction>{
-            MediaAction.pause,
-            MediaAction.seek,
-            MediaAction.toggleLike,
-          },
-          canGoNext: true,
-        ),
+        baseState,
         isSeek: true,
       );
       expect(wireState.playing, isTrue);
@@ -142,6 +144,7 @@ void main() {
         containsAll(<WireMediaAction>[
           WireMediaAction.pause,
           WireMediaAction.seek,
+          WireMediaAction.skipToNext,
           WireMediaAction.toggleLike,
         ]),
       );
@@ -155,6 +158,14 @@ void main() {
       );
       expect(wireState.canGoNext, isTrue);
       expect(wireState.canGoPrevious, isFalse);
+
+      final blockedNextWire = PigeonMapper.toWirePlaybackState(
+        baseState.copyWith(canGoNext: false),
+      );
+      expect(
+        blockedNextWire.primaryNotificationActions,
+        isNot(contains(WireMediaAction.skipToNext)),
+      );
     });
   });
 

@@ -32,9 +32,13 @@ class WebMediaActionDetails {
   final bool? fastSeek;
 }
 
-/// Result returned by [WebMediaSessionBridge.fetchArtworkBlobUrl] containing a
-/// same-origin object URL and optional detected MIME type.
-typedef WebFetchedArtworkBlob = ({String blobUrl, String? mimeType});
+/// Result returned when resolving or square-normalizing artwork into a
+/// same-origin object URL, with optional MIME type and `WxH` dimensions.
+typedef WebFetchedArtworkBlob = ({
+  String blobUrl,
+  String? mimeType,
+  String? sizes,
+});
 
 /// Callback invoked by [WebMediaSessionBridge] when the browser triggers an OS
 /// or page media control action, carrying optional event [details].
@@ -54,13 +58,19 @@ abstract interface class WebMediaSessionBridge {
   /// or are resolved to same-origin `blob:` URLs via CORS.
   bool get isCrossOriginIsolated;
 
+  /// Whether the current host OS browser defaults to auto-normalizing artwork
+  /// into 1:1 square thumbnails (true on Linux browsers backed by MPRIS).
+  bool get shouldAutoNormalizeSquareArtwork;
+
   /// Assigns `navigator.mediaSession.metadata` from [title], optional
-  /// [artist], optional [artworkSrc], and optional [artworkMimeType].
+  /// [artist], optional [artworkSrc], optional [artworkMimeType], and optional
+  /// [artworkSizes] (`WxH`).
   void setMetadata({
     required String title,
     String? artist,
     String? artworkSrc,
     String? artworkMimeType,
+    String? artworkSizes,
   });
 
   /// Clears `navigator.mediaSession.metadata` to `null`.
@@ -87,10 +97,21 @@ abstract interface class WebMediaSessionBridge {
   /// Allocates an object URL backed by encoded [bytes] and optional [mimeType].
   String createBlobUrl(Uint8List bytes, {String? mimeType});
 
-  /// Fetches a remote image [url] using CORS and wraps it in a same-origin
-  /// `blob:` URL so `COEP: require-corp` documents can display it safely,
-  /// returning `null` if the remote server rejects CORS or returns an error.
-  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(String url);
+  /// Prepares raw encoded image [bytes] into an object URL, optionally
+  /// center-cropping non-square images to 1:1 when [normalizeSquare] is `true`.
+  Future<WebFetchedArtworkBlob?> prepareByteArtwork(
+    Uint8List bytes, {
+    String? mimeType,
+    required bool normalizeSquare,
+  });
+
+  /// Fetches a remote or inline `data:` image [url] and wraps it in a
+  /// same-origin `blob:` URL, optionally center-cropping non-square images to
+  /// 1:1 when [normalizeSquare] is `true`. Returns `null` if unavailable.
+  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(
+    String url, {
+    required bool normalizeSquare,
+  });
 
   /// Revokes a previously allocated Blob object [url] to release browser RAM.
   void revokeBlobUrl(String url);
@@ -118,7 +139,9 @@ class WebMediaSessionController {
 
   String? _activeBlobUrl;
   String? _activeBlobMimeType;
+  String? _activeBlobSizes;
   MediaArtwork? _lastBlobArtwork;
+  bool _normalizeArtworkSquare = true;
   int _itemGeneration = 0;
   final Set<String> _registeredActions = <String>{};
 
@@ -139,6 +162,12 @@ class WebMediaSessionController {
     _disposed = false;
     _callbacks = callbacks;
     _initialized = true;
+    final nextNormalize =
+        config.webNormalizeArtworkSquare ?? _bridge.shouldAutoNormalizeSquareArtwork;
+    if (_normalizeArtworkSquare != nextNormalize) {
+      _revokeActiveBlobUrl();
+    }
+    _normalizeArtworkSquare = nextNormalize;
 
     if (!_bridge.isSupported) {
       MediaSessionLogger.warn(
@@ -182,43 +211,133 @@ class WebMediaSessionController {
 
     String? artworkSrc;
     String? artworkMimeType;
+    String? artworkSizes;
     final artwork = item.artwork;
     if (artwork == null) {
       _revokeActiveBlobUrl();
     } else if (artwork.bytes != null) {
       final bytes = artwork.bytes!;
-      artworkMimeType = _inferMimeType(bytes, explicit: artwork.mimeType);
+      final inferredMime = _inferMimeType(bytes, explicit: artwork.mimeType);
       if (_lastBlobArtwork == artwork && _activeBlobUrl != null) {
         artworkSrc = _activeBlobUrl;
+        artworkMimeType = _activeBlobMimeType ?? inferredMime;
+        artworkSizes = _activeBlobSizes;
       } else {
+        WebFetchedArtworkBlob? prepared;
         try {
-          final nextUrl = _bridge.createBlobUrl(bytes, mimeType: artworkMimeType);
-          _revokeActiveBlobUrl();
-          _activeBlobUrl = nextUrl;
-          _activeBlobMimeType = artworkMimeType;
-          _lastBlobArtwork = artwork;
-          artworkSrc = nextUrl;
+          prepared = await _bridge.prepareByteArtwork(
+            bytes,
+            mimeType: inferredMime,
+            normalizeSquare: _normalizeArtworkSquare,
+          );
         } catch (e) {
           MediaSessionLogger.warn(
-            'Failed creating artwork Blob URL on Web: $e',
+            'Failed preparing byte artwork on Web: $e',
             tag: 'web',
           );
+        }
+
+        if (_disposed ||
+            !_initialized ||
+            !_bridge.isSupported ||
+            generation != _itemGeneration) {
+          if (prepared != null && prepared.blobUrl.isNotEmpty) {
+            _bridge.revokeBlobUrl(prepared.blobUrl);
+          }
+          return;
+        }
+
+        if (prepared != null && prepared.blobUrl.isNotEmpty) {
           _revokeActiveBlobUrl();
-          artworkSrc = null;
+          _activeBlobUrl = prepared.blobUrl;
+          _activeBlobMimeType = prepared.mimeType ?? inferredMime;
+          _activeBlobSizes = prepared.sizes;
+          _lastBlobArtwork = artwork;
+          artworkSrc = _activeBlobUrl;
+          artworkMimeType = _activeBlobMimeType;
+          artworkSizes = _activeBlobSizes;
+        } else {
+          try {
+            final nextUrl = _bridge.createBlobUrl(bytes, mimeType: inferredMime);
+            _revokeActiveBlobUrl();
+            _activeBlobUrl = nextUrl;
+            _activeBlobMimeType = inferredMime;
+            _activeBlobSizes = null;
+            _lastBlobArtwork = artwork;
+            artworkSrc = nextUrl;
+            artworkMimeType = inferredMime;
+          } catch (e) {
+            MediaSessionLogger.warn(
+              'Failed creating artwork Blob URL on Web: $e',
+              tag: 'web',
+            );
+            _revokeActiveBlobUrl();
+            artworkSrc = null;
+            artworkMimeType = inferredMime;
+          }
         }
       }
     } else if (artwork.uri != null) {
       final resolved = _resolveWebArtworkUri(artwork.uri!);
       final lowerResolved = resolved?.toLowerCase();
+      final isDataUri =
+          lowerResolved != null && lowerResolved.startsWith('data:');
       final isRemoteHttp = resolved != null &&
           lowerResolved != null &&
           (lowerResolved.startsWith('http://') ||
               lowerResolved.startsWith('https://'));
 
-      if (resolved != null && isRemoteHttp && _bridge.isCrossOriginIsolated) {
+      if (resolved != null && isDataUri && _normalizeArtworkSquare) {
         if (_lastBlobArtwork == artwork && _activeBlobUrl != null) {
           artworkSrc = _activeBlobUrl;
           artworkMimeType = _activeBlobMimeType ?? artwork.mimeType;
+          artworkSizes = _activeBlobSizes;
+        } else {
+          WebFetchedArtworkBlob? prepared;
+          try {
+            prepared = await _bridge.fetchArtworkBlobUrl(
+              resolved,
+              normalizeSquare: true,
+            );
+          } catch (e) {
+            MediaSessionLogger.debug(
+              'Failed normalizing data URI artwork on Web: $e',
+              tag: 'web',
+            );
+          }
+
+          if (_disposed ||
+              !_initialized ||
+              !_bridge.isSupported ||
+              generation != _itemGeneration) {
+            if (prepared != null && prepared.blobUrl.isNotEmpty) {
+              _bridge.revokeBlobUrl(prepared.blobUrl);
+            }
+            return;
+          }
+
+          if (prepared != null && prepared.blobUrl.isNotEmpty) {
+            _revokeActiveBlobUrl();
+            _activeBlobUrl = prepared.blobUrl;
+            _activeBlobMimeType = prepared.mimeType ?? artwork.mimeType;
+            _activeBlobSizes = prepared.sizes;
+            _lastBlobArtwork = artwork;
+            artworkSrc = _activeBlobUrl;
+            artworkMimeType = _activeBlobMimeType;
+            artworkSizes = _activeBlobSizes;
+          } else {
+            _revokeActiveBlobUrl();
+            artworkSrc = resolved;
+            artworkMimeType = artwork.mimeType;
+          }
+        }
+      } else if (resolved != null &&
+          isRemoteHttp &&
+          (_bridge.isCrossOriginIsolated || _normalizeArtworkSquare)) {
+        if (_lastBlobArtwork == artwork && _activeBlobUrl != null) {
+          artworkSrc = _activeBlobUrl;
+          artworkMimeType = _activeBlobMimeType ?? artwork.mimeType;
+          artworkSizes = _activeBlobSizes;
         } else {
           _revokeActiveBlobUrl();
           _bridge.setMetadata(
@@ -249,6 +368,7 @@ class WebMediaSessionController {
       artist: item.subtitle,
       artworkSrc: artworkSrc,
       artworkMimeType: artworkMimeType,
+      artworkSizes: artworkSizes,
     );
     _syncPositionState();
     _syncActionHandlers();
@@ -316,6 +436,8 @@ class WebMediaSessionController {
     } else {
       _registeredActions.clear();
       _activeBlobUrl = null;
+      _activeBlobMimeType = null;
+      _activeBlobSizes = null;
       _lastBlobArtwork = null;
     }
 
@@ -326,6 +448,7 @@ class WebMediaSessionController {
     final url = _activeBlobUrl;
     _activeBlobUrl = null;
     _activeBlobMimeType = null;
+    _activeBlobSizes = null;
     _lastBlobArtwork = null;
     if (url != null && url.isNotEmpty) {
       _bridge.revokeBlobUrl(url);
@@ -340,7 +463,10 @@ class WebMediaSessionController {
   }) async {
     WebFetchedArtworkBlob? fetched;
     try {
-      fetched = await _bridge.fetchArtworkBlobUrl(url);
+      fetched = await _bridge.fetchArtworkBlobUrl(
+        url,
+        normalizeSquare: _normalizeArtworkSquare,
+      );
     } catch (e) {
       MediaSessionLogger.debug(
         'Cross-origin artwork fetch failed for "$url": $e',
@@ -362,12 +488,14 @@ class WebMediaSessionController {
       _revokeActiveBlobUrl();
       _activeBlobUrl = fetched.blobUrl;
       _activeBlobMimeType = fetched.mimeType ?? artwork.mimeType;
+      _activeBlobSizes = fetched.sizes;
       _lastBlobArtwork = artwork;
       _bridge.setMetadata(
         title: item.title,
         artist: item.subtitle,
         artworkSrc: _activeBlobUrl,
         artworkMimeType: _activeBlobMimeType,
+        artworkSizes: _activeBlobSizes,
       );
     } else {
       // Fall back to the remote URL when CORS is unavailable (e.g. hosts that
@@ -458,15 +586,15 @@ class WebMediaSessionController {
         case MediaAction.stop:
           desired.add('stop');
         case MediaAction.skipToNext:
-          desired.add('nexttrack');
+          if (_playbackState.canGoNext) desired.add('nexttrack');
         case MediaAction.skipToPrevious:
-          desired.add('previoustrack');
+          if (_playbackState.canGoPrevious) desired.add('previoustrack');
         case MediaAction.seek:
           if (canSeekBounded) desired.add('seekto');
         case MediaAction.seekForward:
-          desired.add('seekforward');
+          if (!_playbackState.isLive) desired.add('seekforward');
         case MediaAction.seekBackward:
-          desired.add('seekbackward');
+          if (!_playbackState.isLive) desired.add('seekbackward');
         case MediaAction.toggleLike:
         case MediaAction.setSpeed:
         case MediaAction.setRepeatMode:
@@ -475,8 +603,6 @@ class WebMediaSessionController {
       }
     }
 
-    if (_playbackState.canGoNext) desired.add('nexttrack');
-    if (_playbackState.canGoPrevious) desired.add('previoustrack');
     return desired;
   }
 

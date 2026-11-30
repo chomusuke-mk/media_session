@@ -38,6 +38,7 @@ class MediaSessionConfig {
     this.linuxMprisBusName,
     this.linuxDesktopEntry,
     this.linuxNormalizeArtworkSquare = true,
+    this.webNormalizeArtworkSquare,
     this.audioFocus = const AudioFocusConfig(),
     this.logLevel,
   })  : assert(
@@ -91,6 +92,16 @@ class MediaSessionConfig {
   /// so desktop shells such as GNOME do not stretch thumbnails.
   final bool linuxNormalizeArtworkSquare;
 
+  /// Controls whether non-square artwork on Web is center-cropped to 1:1
+  /// (up to 512×512) with explicit `MediaImage.sizes`.
+  ///
+  /// When `null` (the default), auto-detection crops non-square artwork only on
+  /// Linux browsers (where browser-to-MPRIS bridges such as GNOME Shell stretch
+  /// rectangular artwork into square boxes) and preserves the original aspect
+  /// ratio on Windows, macOS, Android, and iOS browsers. Set `true` to force
+  /// 1:1 cropping on all browsers, or `false` to disable cropping everywhere.
+  final bool? webNormalizeArtworkSquare;
+
   /// Audio focus and route-change behavior configuration.
   final AudioFocusConfig audioFocus;
 
@@ -100,8 +111,9 @@ class MediaSessionConfig {
   /// Returns a copy of this [MediaSessionConfig] with updated fields.
   ///
   /// Passing `null` explicitly for [androidNotificationIcon],
-  /// [notificationActions], [linuxMprisBusName], [linuxDesktopEntry], or
-  /// [logLevel] clears those optional overrides.
+  /// [notificationActions], [linuxMprisBusName], [linuxDesktopEntry],
+  /// [webNormalizeArtworkSquare], or [logLevel] clears those optional
+  /// overrides.
   MediaSessionConfig copyWith({
     String? androidNotificationChannelId,
     String? androidNotificationChannelName,
@@ -113,6 +125,7 @@ class MediaSessionConfig {
     Object? linuxMprisBusName = _unset,
     Object? linuxDesktopEntry = _unset,
     bool? linuxNormalizeArtworkSquare,
+    Object? webNormalizeArtworkSquare = _unset,
     AudioFocusConfig? audioFocus,
     Object? logLevel = _unset,
   }) {
@@ -141,6 +154,9 @@ class MediaSessionConfig {
           : linuxDesktopEntry as String?,
       linuxNormalizeArtworkSquare:
           linuxNormalizeArtworkSquare ?? this.linuxNormalizeArtworkSquare,
+      webNormalizeArtworkSquare: identical(webNormalizeArtworkSquare, _unset)
+          ? this.webNormalizeArtworkSquare
+          : webNormalizeArtworkSquare as bool?,
       audioFocus: audioFocus ?? this.audioFocus,
       logLevel: identical(logLevel, _unset)
           ? this.logLevel
@@ -163,6 +179,7 @@ class MediaSessionConfig {
         other.linuxMprisBusName == linuxMprisBusName &&
         other.linuxDesktopEntry == linuxDesktopEntry &&
         other.linuxNormalizeArtworkSquare == linuxNormalizeArtworkSquare &&
+        other.webNormalizeArtworkSquare == webNormalizeArtworkSquare &&
         other.audioFocus == audioFocus &&
         other.logLevel == logLevel;
   }
@@ -179,6 +196,7 @@ class MediaSessionConfig {
         linuxMprisBusName,
         linuxDesktopEntry,
         linuxNormalizeArtworkSquare,
+        webNormalizeArtworkSquare,
         audioFocus,
         logLevel,
       );
@@ -189,5 +207,6 @@ class MediaSessionConfig {
       'maxNotificationActions: $maxNotificationActions, '
       'desktopEntry: $linuxDesktopEntry, '
       'normalizeLinuxArtwork: $linuxNormalizeArtworkSquare, '
+      'normalizeWebArtwork: $webNormalizeArtworkSquare, '
       'logLevel: $logLevel)';
 }
