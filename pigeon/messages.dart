@@ -99,6 +99,9 @@ enum WireMediaAction {
   /// Jump backward by a fixed interval.
   seekBackward,
 
+  /// Toggle favorite / like state on the active item.
+  toggleLike,
+
   /// Change playback speed multiplier.
   setSpeed,
 
@@ -253,9 +256,12 @@ class WirePlaybackState {
     required this.updateTimeMs,
     required this.isLive,
     required this.isSeek,
+    required this.isLiked,
     required this.repeatMode,
     required this.shuffleEnabled,
     required this.enabledActions,
+    required this.primaryNotificationActions,
+    required this.overflowNotificationActions,
     required this.canGoNext,
     required this.canGoPrevious,
   });
@@ -284,6 +290,9 @@ class WirePlaybackState {
   /// Whether this update reflects an explicit timeline seek or discontinuity.
   final bool isSeek;
 
+  /// Whether the current item is marked as liked/favorited.
+  final bool isLiked;
+
   /// Current repeat mode.
   final WireRepeatMode repeatMode;
 
@@ -292,6 +301,12 @@ class WirePlaybackState {
 
   /// Enabled [WireMediaAction] flags shown in OS controls.
   final List<WireMediaAction> enabledActions;
+
+  /// Ordered [WireMediaAction] buttons selected for primary notification slots.
+  final List<WireMediaAction> primaryNotificationActions;
+
+  /// Additional [WireMediaAction] buttons exposed in overflow/companion slots.
+  final List<WireMediaAction> overflowNotificationActions;
 
   /// Whether skipping to a next item is available.
   final bool canGoNext;

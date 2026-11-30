@@ -6,6 +6,7 @@ import 'media_session_platform_interface.dart';
 import 'src/logging/media_session_log_level.dart';
 import 'src/logging/media_session_logger.dart';
 import 'src/models/media_item.dart';
+import 'src/models/media_notification_action_resolver.dart';
 import 'src/models/media_playback_state.dart';
 import 'src/models/media_session_config.dart';
 import 'src/models/media_session_delegate.dart';
@@ -18,6 +19,7 @@ export 'src/logging/media_session_logger.dart' show MediaSessionLogCallback;
 export 'src/models/audio_focus.dart';
 export 'src/models/media_artwork.dart';
 export 'src/models/media_item.dart';
+export 'src/models/media_notification_action_resolver.dart';
 export 'src/models/media_playback_state.dart';
 export 'src/models/media_session_config.dart';
 export 'src/models/media_session_delegate.dart';
@@ -39,6 +41,7 @@ class MediaSession<T> {
   static const int _driftResyncThresholdMs = 500;
 
   final DateTime Function() _clock;
+  MediaSessionConfig _config = const MediaSessionConfig();
   MediaSessionDelegate<T>? _delegate;
   MediaItem<T>? _currentItem;
   MediaPlaybackState _playbackState = const MediaPlaybackState();
@@ -109,9 +112,17 @@ class MediaSession<T> {
         'Artwork resize pixel bound must be strictly positive.',
       );
     }
+    if (config.maxNotificationActions <= 0) {
+      throw ArgumentError.value(
+        config.maxNotificationActions,
+        'config.maxNotificationActions',
+        'Maximum notification button slots must be strictly positive.',
+      );
+    }
     if (config.logLevel != null) {
       MediaSessionLogger.level = config.logLevel!;
     }
+    _config = config;
     _delegate = delegate;
     await MediaSessionPlatform.instance.initialize(
       config: config,
@@ -152,8 +163,10 @@ class MediaSession<T> {
     await MediaSessionPlatform.instance.updateItem(item);
   }
 
-  /// Updates the active playback [state] across OS controls, deduplicating
-  /// minor timeline drift under 500 ms when [isSeek] is `false`.
+  /// Updates the active playback [state] across OS controls, filtering actions
+  /// unimplemented by the active [MediaSessionDelegate], resolving ordered
+  /// notification buttons, and deduplicating minor timeline drift under 500 ms
+  /// when [isSeek] is `false`.
   ///
   /// Throws a [StateError] if uninitialized/disposed or an [ArgumentError] if
   /// [state] contains negative positions or a negative/non-finite speed.
@@ -192,10 +205,41 @@ class MediaSession<T> {
       _currentItem?.duration,
       isLive: effectiveIsLive,
     );
+
+    final implemented = _delegate?.implementedActions;
+    final Set<MediaAction> effectiveEnabled;
+    final bool effectiveCanGoNext;
+    final bool effectiveCanGoPrevious;
+    if (implemented == null) {
+      effectiveEnabled = state.enabledActions;
+      effectiveCanGoNext = state.canGoNext;
+      effectiveCanGoPrevious = state.canGoPrevious;
+    } else {
+      effectiveCanGoNext =
+          state.canGoNext && implemented.contains(MediaAction.skipToNext);
+      effectiveCanGoPrevious =
+          state.canGoPrevious && implemented.contains(MediaAction.skipToPrevious);
+      if (state.enabledActions.isEmpty) {
+        effectiveEnabled = implemented
+            .where(
+              (action) =>
+                  (action != MediaAction.skipToNext || effectiveCanGoNext) &&
+                  (action != MediaAction.skipToPrevious ||
+                      effectiveCanGoPrevious),
+            )
+            .toSet();
+      } else {
+        effectiveEnabled = state.enabledActions.intersection(implemented);
+      }
+    }
+
     final normalizedState = state.copyWith(
       position: clampedPosition,
       positionUpdatedAt: anchor,
       isLive: effectiveIsLive,
+      enabledActions: effectiveEnabled,
+      canGoNext: effectiveCanGoNext,
+      canGoPrevious: effectiveCanGoPrevious,
     );
 
     var emitAsSeek = isSeek;
@@ -220,11 +264,19 @@ class MediaSession<T> {
       emitAsSeek = true;
     }
 
+    final resolvedActions = MediaNotificationActionResolver.resolve(
+      state: normalizedState,
+      configuredOrder: _config.notificationActions,
+      implementedActions: implemented,
+      maxSlots: _config.maxNotificationActions,
+    );
+
     _playbackState = normalizedState;
     _hasDispatchedState = true;
     await MediaSessionPlatform.instance.updatePlaybackState(
       normalizedState,
       isSeek: emitAsSeek,
+      resolvedActions: resolvedActions,
     );
   }
 
@@ -373,6 +425,8 @@ class MediaSession<T> {
           'onSeekBackward',
           (d) => d.onSeekBackward(_currentItem),
         );
+      case MediaAction.toggleLike:
+        _dispatchDelegate('onToggleLike', (d) => d.onToggleLike(_currentItem));
       case MediaAction.setSpeed:
       case MediaAction.setRepeatMode:
       case MediaAction.setShuffle:

@@ -52,9 +52,12 @@ internal class CallbackMedia3Player(
         updateTimeMs = 0L,
         isLive = false,
         isSeek = false,
+        isLiked = false,
         repeatMode = WireRepeatMode.OFF,
         shuffleEnabled = false,
         enabledActions = emptyList(),
+        primaryNotificationActions = emptyList(),
+        overflowNotificationActions = emptyList(),
         canGoNext = false,
         canGoPrevious = false,
     )

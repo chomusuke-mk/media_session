@@ -1,13 +1,31 @@
-import 'package:meta/meta.dart';
+import 'package:flutter/foundation.dart';
 
 import '../logging/media_session_log_level.dart';
 import 'audio_focus.dart';
+import 'media_playback_state.dart';
 
 const Object _unset = Object();
 
 /// Initialization configuration applied when setting up a [MediaSession].
 @immutable
 class MediaSessionConfig {
+  /// Default priority-ordered notification layout when [notificationActions] is
+  /// omitted (`[toggleLike, skipToPrevious, seekBackward, play/pause,
+  /// seekForward, skipToNext, setShuffle, setRepeatMode, stop]`).
+  static const List<MediaAction> defaultNotificationActionOrder =
+      <MediaAction>[
+    MediaAction.toggleLike,
+    MediaAction.skipToPrevious,
+    MediaAction.seekBackward,
+    MediaAction.play,
+    MediaAction.pause,
+    MediaAction.seekForward,
+    MediaAction.skipToNext,
+    MediaAction.setShuffle,
+    MediaAction.setRepeatMode,
+    MediaAction.stop,
+  ];
+
   /// Creates a [MediaSessionConfig] with sensible cross-platform defaults.
   const MediaSessionConfig({
     this.androidNotificationChannelId = 'dev.chomusuke.media_session.playback',
@@ -15,14 +33,20 @@ class MediaSessionConfig {
     this.androidNotificationIcon,
     this.androidStopForegroundOnPause = false,
     this.androidAutoResizeArtworkPx = 512,
+    this.notificationActions,
+    this.maxNotificationActions = 5,
     this.linuxMprisBusName,
     this.linuxDesktopEntry,
     this.linuxNormalizeArtworkSquare = true,
     this.audioFocus = const AudioFocusConfig(),
     this.logLevel,
-  }) : assert(
+  })  : assert(
           androidAutoResizeArtworkPx > 0,
           'androidAutoResizeArtworkPx must be strictly positive',
+        ),
+        assert(
+          maxNotificationActions > 0,
+          'maxNotificationActions must be strictly positive',
         );
 
   /// Android notification channel identifier for playback controls.
@@ -40,6 +64,20 @@ class MediaSessionConfig {
 
   /// Maximum width/height in pixels for decoded Android notification artwork.
   final int androidAutoResizeArtworkPx;
+
+  /// Optional user-preferred order of [MediaAction] buttons displayed in OS
+  /// media notifications.
+  ///
+  /// When omitted, [defaultNotificationActionOrder] is used. Actions that are
+  /// disabled in [MediaPlaybackState.enabledActions] or unimplemented by the
+  /// active [MediaSessionDelegate] are filtered automatically, and excess
+  /// actions beyond [maxNotificationActions] are trimmed by priority while
+  /// preserving configured order.
+  final List<MediaAction>? notificationActions;
+
+  /// Maximum number of primary button slots reserved for OS media cards (such
+  /// as Android 13–15 SystemUI's 5-slot notification limit).
+  final int maxNotificationActions;
 
   /// Optional custom D-Bus service name suffix on Linux (defaults to
   /// `'org.mpris.MediaPlayer2.<app>'` derived by the backend).
@@ -62,14 +100,16 @@ class MediaSessionConfig {
   /// Returns a copy of this [MediaSessionConfig] with updated fields.
   ///
   /// Passing `null` explicitly for [androidNotificationIcon],
-  /// [linuxMprisBusName], [linuxDesktopEntry], or [logLevel] clears those
-  /// optional overrides.
+  /// [notificationActions], [linuxMprisBusName], [linuxDesktopEntry], or
+  /// [logLevel] clears those optional overrides.
   MediaSessionConfig copyWith({
     String? androidNotificationChannelId,
     String? androidNotificationChannelName,
     Object? androidNotificationIcon = _unset,
     bool? androidStopForegroundOnPause,
     int? androidAutoResizeArtworkPx,
+    Object? notificationActions = _unset,
+    int? maxNotificationActions,
     Object? linuxMprisBusName = _unset,
     Object? linuxDesktopEntry = _unset,
     bool? linuxNormalizeArtworkSquare,
@@ -88,6 +128,11 @@ class MediaSessionConfig {
           androidStopForegroundOnPause ?? this.androidStopForegroundOnPause,
       androidAutoResizeArtworkPx:
           androidAutoResizeArtworkPx ?? this.androidAutoResizeArtworkPx,
+      notificationActions: identical(notificationActions, _unset)
+          ? this.notificationActions
+          : notificationActions as List<MediaAction>?,
+      maxNotificationActions:
+          maxNotificationActions ?? this.maxNotificationActions,
       linuxMprisBusName: identical(linuxMprisBusName, _unset)
           ? this.linuxMprisBusName
           : linuxMprisBusName as String?,
@@ -113,6 +158,8 @@ class MediaSessionConfig {
         other.androidNotificationIcon == androidNotificationIcon &&
         other.androidStopForegroundOnPause == androidStopForegroundOnPause &&
         other.androidAutoResizeArtworkPx == androidAutoResizeArtworkPx &&
+        listEquals(other.notificationActions, notificationActions) &&
+        other.maxNotificationActions == maxNotificationActions &&
         other.linuxMprisBusName == linuxMprisBusName &&
         other.linuxDesktopEntry == linuxDesktopEntry &&
         other.linuxNormalizeArtworkSquare == linuxNormalizeArtworkSquare &&
@@ -127,6 +174,8 @@ class MediaSessionConfig {
         androidNotificationIcon,
         androidStopForegroundOnPause,
         androidAutoResizeArtworkPx,
+        notificationActions == null ? null : Object.hashAll(notificationActions!),
+        maxNotificationActions,
         linuxMprisBusName,
         linuxDesktopEntry,
         linuxNormalizeArtworkSquare,
@@ -137,6 +186,7 @@ class MediaSessionConfig {
   @override
   String toString() =>
       'MediaSessionConfig(channelId: $androidNotificationChannelId, '
+      'maxNotificationActions: $maxNotificationActions, '
       'desktopEntry: $linuxDesktopEntry, '
       'normalizeLinuxArtwork: $linuxNormalizeArtworkSquare, '
       'logLevel: $logLevel)';

@@ -248,12 +248,14 @@ enum WireMediaAction: Int, CaseIterable {
   case seekForward = 6
   /// Jump backward by a fixed interval.
   case seekBackward = 7
+  /// Toggle favorite / like state on the active item.
+  case toggleLike = 8
   /// Change playback speed multiplier.
-  case setSpeed = 8
+  case setSpeed = 9
   /// Change queue repeat mode.
-  case setRepeatMode = 9
+  case setRepeatMode = 10
   /// Toggle queue shuffle mode.
-  case setShuffle = 10
+  case setShuffle = 11
 }
 
 /// Audio focus category mapped onto native OS audio policies.
@@ -512,12 +514,18 @@ struct WirePlaybackState: Hashable, CustomStringConvertible {
   var isLive: Bool
   /// Whether this update reflects an explicit timeline seek or discontinuity.
   var isSeek: Bool
+  /// Whether the current item is marked as liked/favorited.
+  var isLiked: Bool
   /// Current repeat mode.
   var repeatMode: WireRepeatMode
   /// Current shuffle toggle state.
   var shuffleEnabled: Bool
   /// Enabled [WireMediaAction] flags shown in OS controls.
   var enabledActions: [WireMediaAction]
+  /// Ordered [WireMediaAction] buttons selected for primary notification slots.
+  var primaryNotificationActions: [WireMediaAction]
+  /// Additional [WireMediaAction] buttons exposed in overflow/companion slots.
+  var overflowNotificationActions: [WireMediaAction]
   /// Whether skipping to a next item is available.
   var canGoNext: Bool
   /// Whether skipping to a previous item is available.
@@ -534,11 +542,14 @@ struct WirePlaybackState: Hashable, CustomStringConvertible {
     let updateTimeMs = pigeonVar_list[5] as! Int64
     let isLive = pigeonVar_list[6] as! Bool
     let isSeek = pigeonVar_list[7] as! Bool
-    let repeatMode = pigeonVar_list[8] as! WireRepeatMode
-    let shuffleEnabled = pigeonVar_list[9] as! Bool
-    let enabledActions = pigeonVar_list[10] as! [WireMediaAction]
-    let canGoNext = pigeonVar_list[11] as! Bool
-    let canGoPrevious = pigeonVar_list[12] as! Bool
+    let isLiked = pigeonVar_list[8] as! Bool
+    let repeatMode = pigeonVar_list[9] as! WireRepeatMode
+    let shuffleEnabled = pigeonVar_list[10] as! Bool
+    let enabledActions = pigeonVar_list[11] as! [WireMediaAction]
+    let primaryNotificationActions = pigeonVar_list[12] as! [WireMediaAction]
+    let overflowNotificationActions = pigeonVar_list[13] as! [WireMediaAction]
+    let canGoNext = pigeonVar_list[14] as! Bool
+    let canGoPrevious = pigeonVar_list[15] as! Bool
 
     return WirePlaybackState(
       playing: playing,
@@ -549,9 +560,12 @@ struct WirePlaybackState: Hashable, CustomStringConvertible {
       updateTimeMs: updateTimeMs,
       isLive: isLive,
       isSeek: isSeek,
+      isLiked: isLiked,
       repeatMode: repeatMode,
       shuffleEnabled: shuffleEnabled,
       enabledActions: enabledActions,
+      primaryNotificationActions: primaryNotificationActions,
+      overflowNotificationActions: overflowNotificationActions,
       canGoNext: canGoNext,
       canGoPrevious: canGoPrevious
     )
@@ -566,9 +580,12 @@ struct WirePlaybackState: Hashable, CustomStringConvertible {
       updateTimeMs,
       isLive,
       isSeek,
+      isLiked,
       repeatMode,
       shuffleEnabled,
       enabledActions,
+      primaryNotificationActions,
+      overflowNotificationActions,
       canGoNext,
       canGoPrevious,
     ]
@@ -577,7 +594,7 @@ struct WirePlaybackState: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.playing, rhs.playing) && MessagesPigeonInternal.deepEquals(lhs.processingState, rhs.processingState) && MessagesPigeonInternal.deepEquals(lhs.positionMs, rhs.positionMs) && MessagesPigeonInternal.deepEquals(lhs.bufferedPositionMs, rhs.bufferedPositionMs) && MessagesPigeonInternal.deepEquals(lhs.speed, rhs.speed) && MessagesPigeonInternal.deepEquals(lhs.updateTimeMs, rhs.updateTimeMs) && MessagesPigeonInternal.deepEquals(lhs.isLive, rhs.isLive) && MessagesPigeonInternal.deepEquals(lhs.isSeek, rhs.isSeek) && MessagesPigeonInternal.deepEquals(lhs.repeatMode, rhs.repeatMode) && MessagesPigeonInternal.deepEquals(lhs.shuffleEnabled, rhs.shuffleEnabled) && MessagesPigeonInternal.deepEquals(lhs.enabledActions, rhs.enabledActions) && MessagesPigeonInternal.deepEquals(lhs.canGoNext, rhs.canGoNext) && MessagesPigeonInternal.deepEquals(lhs.canGoPrevious, rhs.canGoPrevious)
+    return MessagesPigeonInternal.deepEquals(lhs.playing, rhs.playing) && MessagesPigeonInternal.deepEquals(lhs.processingState, rhs.processingState) && MessagesPigeonInternal.deepEquals(lhs.positionMs, rhs.positionMs) && MessagesPigeonInternal.deepEquals(lhs.bufferedPositionMs, rhs.bufferedPositionMs) && MessagesPigeonInternal.deepEquals(lhs.speed, rhs.speed) && MessagesPigeonInternal.deepEquals(lhs.updateTimeMs, rhs.updateTimeMs) && MessagesPigeonInternal.deepEquals(lhs.isLive, rhs.isLive) && MessagesPigeonInternal.deepEquals(lhs.isSeek, rhs.isSeek) && MessagesPigeonInternal.deepEquals(lhs.isLiked, rhs.isLiked) && MessagesPigeonInternal.deepEquals(lhs.repeatMode, rhs.repeatMode) && MessagesPigeonInternal.deepEquals(lhs.shuffleEnabled, rhs.shuffleEnabled) && MessagesPigeonInternal.deepEquals(lhs.enabledActions, rhs.enabledActions) && MessagesPigeonInternal.deepEquals(lhs.primaryNotificationActions, rhs.primaryNotificationActions) && MessagesPigeonInternal.deepEquals(lhs.overflowNotificationActions, rhs.overflowNotificationActions) && MessagesPigeonInternal.deepEquals(lhs.canGoNext, rhs.canGoNext) && MessagesPigeonInternal.deepEquals(lhs.canGoPrevious, rhs.canGoPrevious)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -590,15 +607,18 @@ struct WirePlaybackState: Hashable, CustomStringConvertible {
     MessagesPigeonInternal.deepHash(value: updateTimeMs, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: isLive, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: isSeek, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: isLiked, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: repeatMode, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: shuffleEnabled, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: enabledActions, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: primaryNotificationActions, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: overflowNotificationActions, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: canGoNext, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: canGoPrevious, hasher: &hasher)
   }
 
   public var description: String {
-    return "WirePlaybackState(playing: \(String(describing: playing)), processingState: \(String(describing: processingState)), positionMs: \(String(describing: positionMs)), bufferedPositionMs: \(String(describing: bufferedPositionMs)), speed: \(String(describing: speed)), updateTimeMs: \(String(describing: updateTimeMs)), isLive: \(String(describing: isLive)), isSeek: \(String(describing: isSeek)), repeatMode: \(String(describing: repeatMode)), shuffleEnabled: \(String(describing: shuffleEnabled)), enabledActions: \(String(describing: enabledActions)), canGoNext: \(String(describing: canGoNext)), canGoPrevious: \(String(describing: canGoPrevious)))"
+    return "WirePlaybackState(playing: \(String(describing: playing)), processingState: \(String(describing: processingState)), positionMs: \(String(describing: positionMs)), bufferedPositionMs: \(String(describing: bufferedPositionMs)), speed: \(String(describing: speed)), updateTimeMs: \(String(describing: updateTimeMs)), isLive: \(String(describing: isLive)), isSeek: \(String(describing: isSeek)), isLiked: \(String(describing: isLiked)), repeatMode: \(String(describing: repeatMode)), shuffleEnabled: \(String(describing: shuffleEnabled)), enabledActions: \(String(describing: enabledActions)), primaryNotificationActions: \(String(describing: primaryNotificationActions)), overflowNotificationActions: \(String(describing: overflowNotificationActions)), canGoNext: \(String(describing: canGoNext)), canGoPrevious: \(String(describing: canGoPrevious)))"
   }
 }
 

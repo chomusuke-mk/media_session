@@ -61,6 +61,9 @@ enum MediaAction {
   /// Jump backward by a short fixed interval.
   seekBackward,
 
+  /// Toggle favorite / like state on the active media item.
+  toggleLike,
+
   /// Adjust playback rate multiplier.
   setSpeed,
 
@@ -88,6 +91,7 @@ class MediaPlaybackState {
     this.bufferedPosition,
     this.speed = 1.0,
     this.isLive = false,
+    this.isLiked = false,
     this.repeatMode = MediaRepeatMode.off,
     this.shuffleEnabled = false,
     this.enabledActions = const <MediaAction>{},
@@ -115,6 +119,9 @@ class MediaPlaybackState {
 
   /// Whether the active item represents a live or unbounded stream.
   final bool isLive;
+
+  /// Whether the active item is marked as liked/favorited by the user.
+  final bool isLiked;
 
   /// Active queue repeat mode advertised to OS controls.
   final MediaRepeatMode repeatMode;
@@ -167,6 +174,7 @@ class MediaPlaybackState {
         bufferedPosition == other.bufferedPosition &&
         speed == other.speed &&
         isLive == other.isLive &&
+        isLiked == other.isLiked &&
         repeatMode == other.repeatMode &&
         shuffleEnabled == other.shuffleEnabled &&
         canGoNext == other.canGoNext &&
@@ -187,6 +195,7 @@ class MediaPlaybackState {
     Object? bufferedPosition = _unset,
     double? speed,
     bool? isLive,
+    bool? isLiked,
     MediaRepeatMode? repeatMode,
     bool? shuffleEnabled,
     Set<MediaAction>? enabledActions,
@@ -205,6 +214,7 @@ class MediaPlaybackState {
           : bufferedPosition as Duration?,
       speed: speed ?? this.speed,
       isLive: isLive ?? this.isLive,
+      isLiked: isLiked ?? this.isLiked,
       repeatMode: repeatMode ?? this.repeatMode,
       shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
       enabledActions: enabledActions ?? this.enabledActions,
@@ -231,6 +241,7 @@ class MediaPlaybackState {
         bufferedPosition,
         speed,
         isLive,
+        isLiked,
         repeatMode,
         shuffleEnabled,
         Object.hashAllUnordered(enabledActions),
@@ -241,7 +252,7 @@ class MediaPlaybackState {
   @override
   String toString() =>
       'MediaPlaybackState(playing: $playing, processingState: $processingState, '
-      'position: $position, speed: $speed, isLive: $isLive, '
+      'position: $position, speed: $speed, isLive: $isLive, isLiked: $isLiked, '
       'repeatMode: $repeatMode, shuffle: $shuffleEnabled, '
       'actions: ${enabledActions.length})';
 }

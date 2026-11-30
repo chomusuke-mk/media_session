@@ -167,6 +167,8 @@ enum WireMediaAction {
   seekForward,
   /// Jump backward by a fixed interval.
   seekBackward,
+  /// Toggle favorite / like state on the active item.
+  toggleLike,
   /// Change playback speed multiplier.
   setSpeed,
   /// Change queue repeat mode.
@@ -449,9 +451,12 @@ class WirePlaybackState {
     required this.updateTimeMs,
     required this.isLive,
     required this.isSeek,
+    required this.isLiked,
     required this.repeatMode,
     required this.shuffleEnabled,
     required this.enabledActions,
+    required this.primaryNotificationActions,
+    required this.overflowNotificationActions,
     required this.canGoNext,
     required this.canGoPrevious,
   });
@@ -480,6 +485,9 @@ class WirePlaybackState {
   /// Whether this update reflects an explicit timeline seek or discontinuity.
   bool isSeek;
 
+  /// Whether the current item is marked as liked/favorited.
+  bool isLiked;
+
   /// Current repeat mode.
   WireRepeatMode repeatMode;
 
@@ -488,6 +496,12 @@ class WirePlaybackState {
 
   /// Enabled [WireMediaAction] flags shown in OS controls.
   List<WireMediaAction> enabledActions;
+
+  /// Ordered [WireMediaAction] buttons selected for primary notification slots.
+  List<WireMediaAction> primaryNotificationActions;
+
+  /// Additional [WireMediaAction] buttons exposed in overflow/companion slots.
+  List<WireMediaAction> overflowNotificationActions;
 
   /// Whether skipping to a next item is available.
   bool canGoNext;
@@ -505,9 +519,12 @@ class WirePlaybackState {
       updateTimeMs,
       isLive,
       isSeek,
+      isLiked,
       repeatMode,
       shuffleEnabled,
       enabledActions,
+      primaryNotificationActions,
+      overflowNotificationActions,
       canGoNext,
       canGoPrevious,
     ];
@@ -527,11 +544,14 @@ class WirePlaybackState {
       updateTimeMs: result[5]! as int,
       isLive: result[6]! as bool,
       isSeek: result[7]! as bool,
-      repeatMode: result[8]! as WireRepeatMode,
-      shuffleEnabled: result[9]! as bool,
-      enabledActions: (result[10]! as List<Object?>).cast<WireMediaAction>(),
-      canGoNext: result[11]! as bool,
-      canGoPrevious: result[12]! as bool,
+      isLiked: result[8]! as bool,
+      repeatMode: result[9]! as WireRepeatMode,
+      shuffleEnabled: result[10]! as bool,
+      enabledActions: (result[11]! as List<Object?>).cast<WireMediaAction>(),
+      primaryNotificationActions: (result[12]! as List<Object?>).cast<WireMediaAction>(),
+      overflowNotificationActions: (result[13]! as List<Object?>).cast<WireMediaAction>(),
+      canGoNext: result[14]! as bool,
+      canGoPrevious: result[15]! as bool,
     );
   }
 
@@ -544,7 +564,7 @@ class WirePlaybackState {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(playing, other.playing) && _deepEquals(processingState, other.processingState) && _deepEquals(positionMs, other.positionMs) && _deepEquals(bufferedPositionMs, other.bufferedPositionMs) && _deepEquals(speed, other.speed) && _deepEquals(updateTimeMs, other.updateTimeMs) && _deepEquals(isLive, other.isLive) && _deepEquals(isSeek, other.isSeek) && _deepEquals(repeatMode, other.repeatMode) && _deepEquals(shuffleEnabled, other.shuffleEnabled) && _deepEquals(enabledActions, other.enabledActions) && _deepEquals(canGoNext, other.canGoNext) && _deepEquals(canGoPrevious, other.canGoPrevious);
+    return _deepEquals(playing, other.playing) && _deepEquals(processingState, other.processingState) && _deepEquals(positionMs, other.positionMs) && _deepEquals(bufferedPositionMs, other.bufferedPositionMs) && _deepEquals(speed, other.speed) && _deepEquals(updateTimeMs, other.updateTimeMs) && _deepEquals(isLive, other.isLive) && _deepEquals(isSeek, other.isSeek) && _deepEquals(isLiked, other.isLiked) && _deepEquals(repeatMode, other.repeatMode) && _deepEquals(shuffleEnabled, other.shuffleEnabled) && _deepEquals(enabledActions, other.enabledActions) && _deepEquals(primaryNotificationActions, other.primaryNotificationActions) && _deepEquals(overflowNotificationActions, other.overflowNotificationActions) && _deepEquals(canGoNext, other.canGoNext) && _deepEquals(canGoPrevious, other.canGoPrevious);
   }
 
   @override
@@ -553,7 +573,7 @@ class WirePlaybackState {
 
   @override
   String toString() {
-    return 'WirePlaybackState(playing: $playing, processingState: $processingState, positionMs: $positionMs, bufferedPositionMs: $bufferedPositionMs, speed: $speed, updateTimeMs: $updateTimeMs, isLive: $isLive, isSeek: $isSeek, repeatMode: $repeatMode, shuffleEnabled: $shuffleEnabled, enabledActions: $enabledActions, canGoNext: $canGoNext, canGoPrevious: $canGoPrevious)';
+    return 'WirePlaybackState(playing: $playing, processingState: $processingState, positionMs: $positionMs, bufferedPositionMs: $bufferedPositionMs, speed: $speed, updateTimeMs: $updateTimeMs, isLive: $isLive, isSeek: $isSeek, isLiked: $isLiked, repeatMode: $repeatMode, shuffleEnabled: $shuffleEnabled, enabledActions: $enabledActions, primaryNotificationActions: $primaryNotificationActions, overflowNotificationActions: $overflowNotificationActions, canGoNext: $canGoNext, canGoPrevious: $canGoPrevious)';
   }
 }
 

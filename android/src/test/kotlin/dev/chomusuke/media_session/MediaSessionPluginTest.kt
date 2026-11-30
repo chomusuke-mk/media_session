@@ -3,6 +3,7 @@ package dev.chomusuke.media_session
 import android.media.AudioManager
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -206,6 +207,7 @@ internal class MediaSessionPluginTest {
             updateTimeMs = 1000L,
             isLive = false,
             isSeek = false,
+            isLiked = false,
             repeatMode = WireRepeatMode.OFF,
             shuffleEnabled = false,
             enabledActions = listOf(
@@ -220,6 +222,8 @@ internal class MediaSessionPluginTest {
                 WireMediaAction.SET_REPEAT_MODE,
                 WireMediaAction.SET_SHUFFLE,
             ),
+            primaryNotificationActions = emptyList(),
+            overflowNotificationActions = emptyList(),
             canGoNext = true,
             canGoPrevious = true,
         )
@@ -244,5 +248,122 @@ internal class MediaSessionPluginTest {
             durationUs = C.TIME_UNSET,
         )
         assertFalse(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM in liveCommands)
+
+        val implicitSeekCommands = Media3StateMapper.buildAvailableCommandIds(
+            state = state.copy(
+                enabledActions = emptyList(),
+                primaryNotificationActions = listOf(
+                    WireMediaAction.SEEK_BACKWARD,
+                    WireMediaAction.PAUSE,
+                    WireMediaAction.SEEK_FORWARD,
+                ),
+            ),
+            durationUs = 120_000_000L,
+        )
+        assertTrue(Player.COMMAND_SEEK_FORWARD in implicitSeekCommands)
+        assertTrue(Player.COMMAND_SEEK_BACK in implicitSeekCommands)
+    }
+
+    @Test
+    fun commandButtonFactoryCyclesRepeatModesAndAssignsSlots() {
+        assertEquals(
+            WireRepeatMode.ALL,
+            Media3CommandButtonFactory.cycleRepeatMode(WireRepeatMode.OFF),
+        )
+        assertEquals(
+            WireRepeatMode.ONE,
+            Media3CommandButtonFactory.cycleRepeatMode(WireRepeatMode.ALL),
+        )
+        assertEquals(
+            WireRepeatMode.OFF,
+            Media3CommandButtonFactory.cycleRepeatMode(WireRepeatMode.ONE),
+        )
+
+        val state = WirePlaybackState(
+            playing = true,
+            processingState = WireProcessingState.READY,
+            positionMs = 1500L,
+            bufferedPositionMs = 3000L,
+            speed = 1.0,
+            updateTimeMs = 1500L,
+            isLive = false,
+            isSeek = false,
+            isLiked = false,
+            repeatMode = WireRepeatMode.OFF,
+            shuffleEnabled = false,
+            enabledActions = emptyList(),
+            primaryNotificationActions = listOf(
+                WireMediaAction.TOGGLE_LIKE,
+                WireMediaAction.SKIP_TO_PREVIOUS,
+                WireMediaAction.PAUSE,
+                WireMediaAction.SKIP_TO_NEXT,
+                WireMediaAction.SET_SHUFFLE,
+            ),
+            overflowNotificationActions = listOf(
+                WireMediaAction.SEEK_BACKWARD,
+                WireMediaAction.SET_REPEAT_MODE,
+            ),
+            canGoNext = true,
+            canGoPrevious = true,
+        )
+
+        val defaultSpecs = Media3CommandButtonFactory.planButtonSpecs(state)
+        assertEquals(6, defaultSpecs.size)
+        assertEquals(
+            Media3CommandButtonFactory.ButtonSlotSpec(
+                action = WireMediaAction.TOGGLE_LIKE,
+                slot = CommandButton.SLOT_BACK_SECONDARY,
+                icon = CommandButton.ICON_HEART_UNFILLED,
+                displayName = "Like",
+            ),
+            defaultSpecs[0],
+        )
+        assertEquals(
+            Media3CommandButtonFactory.ButtonSlotSpec(
+                action = WireMediaAction.SKIP_TO_PREVIOUS,
+                slot = CommandButton.SLOT_BACK,
+                icon = CommandButton.ICON_PREVIOUS,
+                displayName = "Previous",
+            ),
+            defaultSpecs[1],
+        )
+        assertEquals(
+            Media3CommandButtonFactory.ButtonSlotSpec(
+                action = WireMediaAction.SKIP_TO_NEXT,
+                slot = CommandButton.SLOT_FORWARD,
+                icon = CommandButton.ICON_NEXT,
+                displayName = "Next",
+            ),
+            defaultSpecs[2],
+        )
+        assertEquals(
+            Media3CommandButtonFactory.ButtonSlotSpec(
+                action = WireMediaAction.SET_SHUFFLE,
+                slot = CommandButton.SLOT_FORWARD_SECONDARY,
+                icon = CommandButton.ICON_SHUFFLE_OFF,
+                displayName = "Shuffle off",
+            ),
+            defaultSpecs[3],
+        )
+        assertEquals(CommandButton.SLOT_OVERFLOW, defaultSpecs[4].slot)
+        assertEquals(CommandButton.ICON_SKIP_BACK, defaultSpecs[4].icon)
+        assertEquals(CommandButton.SLOT_OVERFLOW, defaultSpecs[5].slot)
+        assertEquals(CommandButton.ICON_REPEAT_OFF, defaultSpecs[5].icon)
+
+        val activeSpecs = Media3CommandButtonFactory.planButtonSpecs(
+            state.copy(
+                isLiked = true,
+                shuffleEnabled = true,
+                repeatMode = WireRepeatMode.ONE,
+            ),
+        )
+        assertEquals(CommandButton.ICON_HEART_FILLED, activeSpecs[0].icon)
+        assertEquals(CommandButton.ICON_SHUFFLE_ON, activeSpecs[3].icon)
+        assertEquals(CommandButton.ICON_REPEAT_ONE, activeSpecs[5].icon)
+
+        val repeatAllSpecs = Media3CommandButtonFactory.planButtonSpecs(
+            state.copy(repeatMode = WireRepeatMode.ALL),
+        )
+        assertEquals(CommandButton.ICON_REPEAT_ALL, repeatAllSpecs[5].icon)
     }
 }

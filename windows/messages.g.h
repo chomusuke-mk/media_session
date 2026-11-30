@@ -118,12 +118,14 @@ enum class WireMediaAction {
   kSeekForward = 6,
   // Jump backward by a fixed interval.
   kSeekBackward = 7,
+  // Toggle favorite / like state on the active item.
+  kToggleLike = 8,
   // Change playback speed multiplier.
-  kSetSpeed = 8,
+  kSetSpeed = 9,
   // Change queue repeat mode.
-  kSetRepeatMode = 9,
+  kSetRepeatMode = 10,
   // Toggle queue shuffle mode.
-  kSetShuffle = 10
+  kSetShuffle = 11
 };
 
 // Audio focus category mapped onto native OS audio policies.
@@ -376,9 +378,12 @@ class WirePlaybackState {
     int64_t update_time_ms,
     bool is_live,
     bool is_seek,
+    bool is_liked,
     const WireRepeatMode& repeat_mode,
     bool shuffle_enabled,
     const ::flutter::EncodableList& enabled_actions,
+    const ::flutter::EncodableList& primary_notification_actions,
+    const ::flutter::EncodableList& overflow_notification_actions,
     bool can_go_next,
     bool can_go_previous);
 
@@ -392,9 +397,12 @@ class WirePlaybackState {
     int64_t update_time_ms,
     bool is_live,
     bool is_seek,
+    bool is_liked,
     const WireRepeatMode& repeat_mode,
     bool shuffle_enabled,
     const ::flutter::EncodableList& enabled_actions,
+    const ::flutter::EncodableList& primary_notification_actions,
+    const ::flutter::EncodableList& overflow_notification_actions,
     bool can_go_next,
     bool can_go_previous);
 
@@ -431,6 +439,10 @@ class WirePlaybackState {
   bool is_seek() const;
   void set_is_seek(bool value_arg);
 
+  // Whether the current item is marked as liked/favorited.
+  bool is_liked() const;
+  void set_is_liked(bool value_arg);
+
   // Current repeat mode.
   const WireRepeatMode& repeat_mode() const;
   void set_repeat_mode(const WireRepeatMode& value_arg);
@@ -442,6 +454,14 @@ class WirePlaybackState {
   // Enabled [WireMediaAction] flags shown in OS controls.
   const ::flutter::EncodableList& enabled_actions() const;
   void set_enabled_actions(const ::flutter::EncodableList& value_arg);
+
+  // Ordered [WireMediaAction] buttons selected for primary notification slots.
+  const ::flutter::EncodableList& primary_notification_actions() const;
+  void set_primary_notification_actions(const ::flutter::EncodableList& value_arg);
+
+  // Additional [WireMediaAction] buttons exposed in overflow/companion slots.
+  const ::flutter::EncodableList& overflow_notification_actions() const;
+  void set_overflow_notification_actions(const ::flutter::EncodableList& value_arg);
 
   // Whether skipping to a next item is available.
   bool can_go_next() const;
@@ -471,9 +491,12 @@ class WirePlaybackState {
   int64_t update_time_ms_;
   bool is_live_;
   bool is_seek_;
+  bool is_liked_;
   WireRepeatMode repeat_mode_;
   bool shuffle_enabled_;
   ::flutter::EncodableList enabled_actions_;
+  ::flutter::EncodableList primary_notification_actions_;
+  ::flutter::EncodableList overflow_notification_actions_;
   bool can_go_next_;
   bool can_go_previous_;
 };

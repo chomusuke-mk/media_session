@@ -8,6 +8,7 @@ import '../../media_session_platform_interface.dart';
 import '../logging/media_session_log_level.dart';
 import '../logging/media_session_logger.dart';
 import '../models/media_item.dart';
+import '../models/media_notification_action_resolver.dart';
 import '../models/media_playback_state.dart';
 import '../models/media_session_config.dart';
 import 'mpris_artwork_normalizer_io.dart';
@@ -278,6 +279,7 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
   Future<void> updatePlaybackState(
     MediaPlaybackState state, {
     bool isSeek = false,
+    ResolvedNotificationActions? resolvedActions,
   }) async {
     final previousTrackPath = _currentItem == null
         ? MprisPathSanitizer.noTrackPath

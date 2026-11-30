@@ -5,6 +5,7 @@ import 'media_session_pigeon.dart';
 import 'src/logging/media_session_log_level.dart';
 import 'src/models/audio_focus.dart';
 import 'src/models/media_item.dart';
+import 'src/models/media_notification_action_resolver.dart';
 import 'src/models/media_playback_state.dart';
 import 'src/models/media_session_config.dart';
 
@@ -99,10 +100,12 @@ abstract class MediaSessionPlatform extends PlatformInterface {
   }
 
   /// Synchronizes the OS playback [state] and timeline anchor, marking explicit
-  /// timeline discontinuities with [isSeek].
+  /// timeline discontinuities with [isSeek] and optionally supplying resolved
+  /// ordered notification buttons in [resolvedActions].
   Future<void> updatePlaybackState(
     MediaPlaybackState state, {
     bool isSeek = false,
+    ResolvedNotificationActions? resolvedActions,
   }) {
     throw UnimplementedError('updatePlaybackState() has not been implemented.');
   }

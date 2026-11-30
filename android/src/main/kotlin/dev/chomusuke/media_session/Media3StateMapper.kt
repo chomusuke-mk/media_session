@@ -132,11 +132,19 @@ internal object Media3StateMapper {
         val hasSeekableDuration = durationUs != C.TIME_UNSET && !state.isLive
 
         if (state.enabledActions.isEmpty()) {
+            val configuredButtons =
+                state.primaryNotificationActions + state.overflowNotificationActions
             commands.add(Player.COMMAND_PLAY_PAUSE)
             commands.add(Player.COMMAND_STOP)
             commands.add(Player.COMMAND_SET_SPEED_AND_PITCH)
             commands.add(Player.COMMAND_SET_REPEAT_MODE)
             commands.add(Player.COMMAND_SET_SHUFFLE_MODE)
+            if (WireMediaAction.SEEK_FORWARD in configuredButtons) {
+                commands.add(Player.COMMAND_SEEK_FORWARD)
+            }
+            if (WireMediaAction.SEEK_BACKWARD in configuredButtons) {
+                commands.add(Player.COMMAND_SEEK_BACK)
+            }
             if (hasSeekableDuration) {
                 commands.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
                 commands.add(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
@@ -171,6 +179,7 @@ internal object Media3StateMapper {
                 }
                 WireMediaAction.SEEK_FORWARD -> commands.add(Player.COMMAND_SEEK_FORWARD)
                 WireMediaAction.SEEK_BACKWARD -> commands.add(Player.COMMAND_SEEK_BACK)
+                WireMediaAction.TOGGLE_LIKE -> Unit
                 WireMediaAction.SET_SPEED -> commands.add(Player.COMMAND_SET_SPEED_AND_PITCH)
                 WireMediaAction.SET_REPEAT_MODE -> commands.add(Player.COMMAND_SET_REPEAT_MODE)
                 WireMediaAction.SET_SHUFFLE -> commands.add(Player.COMMAND_SET_SHUFFLE_MODE)

@@ -9,6 +9,7 @@ import 'media_session_platform_interface.dart';
 import 'src/logging/media_session_log_level.dart';
 import 'src/logging/media_session_logger.dart';
 import 'src/models/media_item.dart';
+import 'src/models/media_notification_action_resolver.dart';
 import 'src/models/media_playback_state.dart';
 import 'src/models/media_session_config.dart';
 import 'src/web/web_media_session_controller.dart';
@@ -55,8 +56,13 @@ class MediaSessionWeb extends MediaSessionPlatform {
   Future<void> updatePlaybackState(
     MediaPlaybackState state, {
     bool isSeek = false,
+    ResolvedNotificationActions? resolvedActions,
   }) =>
-      _controller.updatePlaybackState(state, isSeek: isSeek);
+      _controller.updatePlaybackState(
+        state,
+        isSeek: isSeek,
+        resolvedActions: resolvedActions,
+      );
 
   @override
   Future<bool> requestAudioFocus() => _controller.requestAudioFocus();

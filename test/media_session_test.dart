@@ -39,6 +39,7 @@ class _RecordingMediaSessionPlatform extends MediaSessionPlatform
   Future<void> updatePlaybackState(
     MediaPlaybackState state, {
     bool isSeek = false,
+    ResolvedNotificationActions? resolvedActions,
   }) async {
     states.add((state, isSeek));
   }
@@ -101,6 +102,11 @@ class _RecordingDelegate<T> extends MediaSessionDelegate<T> {
   @override
   Future<void> onSkipToPrevious(MediaItem<T>? currentItem) async {
     log.add('prev:${currentItem?.data}');
+  }
+
+  @override
+  Future<void> onToggleLike(MediaItem<T>? currentItem) async {
+    log.add('like:${currentItem?.data}');
   }
 
   @override
@@ -342,6 +348,7 @@ void main() {
       callbacks.onAction(MediaAction.skipToNext);
       callbacks.onAction(MediaAction.skipToPrevious);
       callbacks.onAction(MediaAction.stop);
+      callbacks.onAction(MediaAction.toggleLike);
       callbacks.onSeek(const Duration(seconds: 250));
       callbacks.onSetRepeatMode(MediaRepeatMode.all);
       callbacks.onSetShuffle(true);
@@ -366,6 +373,7 @@ void main() {
         'next:42',
         'prev:42',
         'stop:42',
+        'like:42',
         'seek:90000:42',
         'repeat:all',
         'shuffle:true',

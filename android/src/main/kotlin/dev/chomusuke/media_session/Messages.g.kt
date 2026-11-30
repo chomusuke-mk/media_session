@@ -285,12 +285,14 @@ enum class WireMediaAction(val raw: Int) {
   SEEK_FORWARD(6),
   /** Jump backward by a fixed interval. */
   SEEK_BACKWARD(7),
+  /** Toggle favorite / like state on the active item. */
+  TOGGLE_LIKE(8),
   /** Change playback speed multiplier. */
-  SET_SPEED(8),
+  SET_SPEED(9),
   /** Change queue repeat mode. */
-  SET_REPEAT_MODE(9),
+  SET_REPEAT_MODE(10),
   /** Toggle queue shuffle mode. */
-  SET_SHUFFLE(10);
+  SET_SHUFFLE(11);
 
   companion object {
     private val pigeonValues = values()
@@ -580,12 +582,18 @@ data class WirePlaybackState (
   val isLive: Boolean,
   /** Whether this update reflects an explicit timeline seek or discontinuity. */
   val isSeek: Boolean,
+  /** Whether the current item is marked as liked/favorited. */
+  val isLiked: Boolean,
   /** Current repeat mode. */
   val repeatMode: WireRepeatMode,
   /** Current shuffle toggle state. */
   val shuffleEnabled: Boolean,
   /** Enabled [WireMediaAction] flags shown in OS controls. */
   val enabledActions: List<WireMediaAction>,
+  /** Ordered [WireMediaAction] buttons selected for primary notification slots. */
+  val primaryNotificationActions: List<WireMediaAction>,
+  /** Additional [WireMediaAction] buttons exposed in overflow/companion slots. */
+  val overflowNotificationActions: List<WireMediaAction>,
   /** Whether skipping to a next item is available. */
   val canGoNext: Boolean,
   /** Whether skipping to a previous item is available. */
@@ -602,12 +610,15 @@ data class WirePlaybackState (
       val updateTimeMs = pigeonVar_list[5] as Long
       val isLive = pigeonVar_list[6] as Boolean
       val isSeek = pigeonVar_list[7] as Boolean
-      val repeatMode = pigeonVar_list[8] as WireRepeatMode
-      val shuffleEnabled = pigeonVar_list[9] as Boolean
-      val enabledActions = pigeonVar_list[10] as List<WireMediaAction>
-      val canGoNext = pigeonVar_list[11] as Boolean
-      val canGoPrevious = pigeonVar_list[12] as Boolean
-      return WirePlaybackState(playing, processingState, positionMs, bufferedPositionMs, speed, updateTimeMs, isLive, isSeek, repeatMode, shuffleEnabled, enabledActions, canGoNext, canGoPrevious)
+      val isLiked = pigeonVar_list[8] as Boolean
+      val repeatMode = pigeonVar_list[9] as WireRepeatMode
+      val shuffleEnabled = pigeonVar_list[10] as Boolean
+      val enabledActions = pigeonVar_list[11] as List<WireMediaAction>
+      val primaryNotificationActions = pigeonVar_list[12] as List<WireMediaAction>
+      val overflowNotificationActions = pigeonVar_list[13] as List<WireMediaAction>
+      val canGoNext = pigeonVar_list[14] as Boolean
+      val canGoPrevious = pigeonVar_list[15] as Boolean
+      return WirePlaybackState(playing, processingState, positionMs, bufferedPositionMs, speed, updateTimeMs, isLive, isSeek, isLiked, repeatMode, shuffleEnabled, enabledActions, primaryNotificationActions, overflowNotificationActions, canGoNext, canGoPrevious)
     }
   }
   fun toList(): List<Any?> {
@@ -620,9 +631,12 @@ data class WirePlaybackState (
       updateTimeMs,
       isLive,
       isSeek,
+      isLiked,
       repeatMode,
       shuffleEnabled,
       enabledActions,
+      primaryNotificationActions,
+      overflowNotificationActions,
       canGoNext,
       canGoPrevious,
     )
@@ -635,7 +649,7 @@ data class WirePlaybackState (
       return true
     }
     val other = other as WirePlaybackState
-    return MessagesPigeonUtils.deepEquals(this.playing, other.playing) && MessagesPigeonUtils.deepEquals(this.processingState, other.processingState) && MessagesPigeonUtils.deepEquals(this.positionMs, other.positionMs) && MessagesPigeonUtils.deepEquals(this.bufferedPositionMs, other.bufferedPositionMs) && MessagesPigeonUtils.deepEquals(this.speed, other.speed) && MessagesPigeonUtils.deepEquals(this.updateTimeMs, other.updateTimeMs) && MessagesPigeonUtils.deepEquals(this.isLive, other.isLive) && MessagesPigeonUtils.deepEquals(this.isSeek, other.isSeek) && MessagesPigeonUtils.deepEquals(this.repeatMode, other.repeatMode) && MessagesPigeonUtils.deepEquals(this.shuffleEnabled, other.shuffleEnabled) && MessagesPigeonUtils.deepEquals(this.enabledActions, other.enabledActions) && MessagesPigeonUtils.deepEquals(this.canGoNext, other.canGoNext) && MessagesPigeonUtils.deepEquals(this.canGoPrevious, other.canGoPrevious)
+    return MessagesPigeonUtils.deepEquals(this.playing, other.playing) && MessagesPigeonUtils.deepEquals(this.processingState, other.processingState) && MessagesPigeonUtils.deepEquals(this.positionMs, other.positionMs) && MessagesPigeonUtils.deepEquals(this.bufferedPositionMs, other.bufferedPositionMs) && MessagesPigeonUtils.deepEquals(this.speed, other.speed) && MessagesPigeonUtils.deepEquals(this.updateTimeMs, other.updateTimeMs) && MessagesPigeonUtils.deepEquals(this.isLive, other.isLive) && MessagesPigeonUtils.deepEquals(this.isSeek, other.isSeek) && MessagesPigeonUtils.deepEquals(this.isLiked, other.isLiked) && MessagesPigeonUtils.deepEquals(this.repeatMode, other.repeatMode) && MessagesPigeonUtils.deepEquals(this.shuffleEnabled, other.shuffleEnabled) && MessagesPigeonUtils.deepEquals(this.enabledActions, other.enabledActions) && MessagesPigeonUtils.deepEquals(this.primaryNotificationActions, other.primaryNotificationActions) && MessagesPigeonUtils.deepEquals(this.overflowNotificationActions, other.overflowNotificationActions) && MessagesPigeonUtils.deepEquals(this.canGoNext, other.canGoNext) && MessagesPigeonUtils.deepEquals(this.canGoPrevious, other.canGoPrevious)
   }
 
   override fun hashCode(): Int {
@@ -648,15 +662,18 @@ data class WirePlaybackState (
     result = 31 * result + MessagesPigeonUtils.deepHash(this.updateTimeMs)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.isLive)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.isSeek)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.isLiked)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.repeatMode)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.shuffleEnabled)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.enabledActions)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.primaryNotificationActions)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.overflowNotificationActions)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.canGoNext)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.canGoPrevious)
     return result
   }
   override fun toString(): String {
-    return "WirePlaybackState(playing=$playing, processingState=$processingState, positionMs=$positionMs, bufferedPositionMs=$bufferedPositionMs, speed=$speed, updateTimeMs=$updateTimeMs, isLive=$isLive, isSeek=$isSeek, repeatMode=$repeatMode, shuffleEnabled=$shuffleEnabled, enabledActions=$enabledActions, canGoNext=$canGoNext, canGoPrevious=$canGoPrevious)"
+    return "WirePlaybackState(playing=$playing, processingState=$processingState, positionMs=$positionMs, bufferedPositionMs=$bufferedPositionMs, speed=$speed, updateTimeMs=$updateTimeMs, isLive=$isLive, isSeek=$isSeek, isLiked=$isLiked, repeatMode=$repeatMode, shuffleEnabled=$shuffleEnabled, enabledActions=$enabledActions, primaryNotificationActions=$primaryNotificationActions, overflowNotificationActions=$overflowNotificationActions, canGoNext=$canGoNext, canGoPrevious=$canGoPrevious)"
   }
 }
 

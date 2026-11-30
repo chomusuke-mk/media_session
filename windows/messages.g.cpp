@@ -849,9 +849,12 @@ WirePlaybackState::WirePlaybackState(
   int64_t update_time_ms,
   bool is_live,
   bool is_seek,
+  bool is_liked,
   const WireRepeatMode& repeat_mode,
   bool shuffle_enabled,
   const EncodableList& enabled_actions,
+  const EncodableList& primary_notification_actions,
+  const EncodableList& overflow_notification_actions,
   bool can_go_next,
   bool can_go_previous)
  : playing_(playing),
@@ -861,9 +864,12 @@ WirePlaybackState::WirePlaybackState(
     update_time_ms_(update_time_ms),
     is_live_(is_live),
     is_seek_(is_seek),
+    is_liked_(is_liked),
     repeat_mode_(repeat_mode),
     shuffle_enabled_(shuffle_enabled),
     enabled_actions_(enabled_actions),
+    primary_notification_actions_(primary_notification_actions),
+    overflow_notification_actions_(overflow_notification_actions),
     can_go_next_(can_go_next),
     can_go_previous_(can_go_previous) {}
 
@@ -876,9 +882,12 @@ WirePlaybackState::WirePlaybackState(
   int64_t update_time_ms,
   bool is_live,
   bool is_seek,
+  bool is_liked,
   const WireRepeatMode& repeat_mode,
   bool shuffle_enabled,
   const EncodableList& enabled_actions,
+  const EncodableList& primary_notification_actions,
+  const EncodableList& overflow_notification_actions,
   bool can_go_next,
   bool can_go_previous)
  : playing_(playing),
@@ -889,9 +898,12 @@ WirePlaybackState::WirePlaybackState(
     update_time_ms_(update_time_ms),
     is_live_(is_live),
     is_seek_(is_seek),
+    is_liked_(is_liked),
     repeat_mode_(repeat_mode),
     shuffle_enabled_(shuffle_enabled),
     enabled_actions_(enabled_actions),
+    primary_notification_actions_(primary_notification_actions),
+    overflow_notification_actions_(overflow_notification_actions),
     can_go_next_(can_go_next),
     can_go_previous_(can_go_previous) {}
 
@@ -971,6 +983,15 @@ void WirePlaybackState::set_is_seek(bool value_arg) {
 }
 
 
+bool WirePlaybackState::is_liked() const {
+  return is_liked_;
+}
+
+void WirePlaybackState::set_is_liked(bool value_arg) {
+  is_liked_ = value_arg;
+}
+
+
 const WireRepeatMode& WirePlaybackState::repeat_mode() const {
   return repeat_mode_;
 }
@@ -998,6 +1019,24 @@ void WirePlaybackState::set_enabled_actions(const EncodableList& value_arg) {
 }
 
 
+const EncodableList& WirePlaybackState::primary_notification_actions() const {
+  return primary_notification_actions_;
+}
+
+void WirePlaybackState::set_primary_notification_actions(const EncodableList& value_arg) {
+  primary_notification_actions_ = value_arg;
+}
+
+
+const EncodableList& WirePlaybackState::overflow_notification_actions() const {
+  return overflow_notification_actions_;
+}
+
+void WirePlaybackState::set_overflow_notification_actions(const EncodableList& value_arg) {
+  overflow_notification_actions_ = value_arg;
+}
+
+
 bool WirePlaybackState::can_go_next() const {
   return can_go_next_;
 }
@@ -1018,7 +1057,7 @@ void WirePlaybackState::set_can_go_previous(bool value_arg) {
 
 EncodableList WirePlaybackState::ToEncodableList() const {
   EncodableList list;
-  list.reserve(13);
+  list.reserve(16);
   list.push_back(EncodableValue(playing_));
   list.push_back(CustomEncodableValue(processing_state_));
   list.push_back(EncodableValue(position_ms_));
@@ -1027,9 +1066,12 @@ EncodableList WirePlaybackState::ToEncodableList() const {
   list.push_back(EncodableValue(update_time_ms_));
   list.push_back(EncodableValue(is_live_));
   list.push_back(EncodableValue(is_seek_));
+  list.push_back(EncodableValue(is_liked_));
   list.push_back(CustomEncodableValue(repeat_mode_));
   list.push_back(EncodableValue(shuffle_enabled_));
   list.push_back(EncodableValue(enabled_actions_));
+  list.push_back(EncodableValue(primary_notification_actions_));
+  list.push_back(EncodableValue(overflow_notification_actions_));
   list.push_back(EncodableValue(can_go_next_));
   list.push_back(EncodableValue(can_go_previous_));
   return list;
@@ -1044,11 +1086,14 @@ WirePlaybackState WirePlaybackState::FromEncodableList(const EncodableList& list
     std::get<int64_t>(list[5]),
     std::get<bool>(list[6]),
     std::get<bool>(list[7]),
-    std::any_cast<const WireRepeatMode&>(std::get<CustomEncodableValue>(list[8])),
-    std::get<bool>(list[9]),
-    std::get<EncodableList>(list[10]),
-    std::get<bool>(list[11]),
-    std::get<bool>(list[12]));
+    std::get<bool>(list[8]),
+    std::any_cast<const WireRepeatMode&>(std::get<CustomEncodableValue>(list[9])),
+    std::get<bool>(list[10]),
+    std::get<EncodableList>(list[11]),
+    std::get<EncodableList>(list[12]),
+    std::get<EncodableList>(list[13]),
+    std::get<bool>(list[14]),
+    std::get<bool>(list[15]));
   auto& encodable_buffered_position_ms = list[3];
   if (!encodable_buffered_position_ms.IsNull()) {
     decoded.set_buffered_position_ms(std::get<int64_t>(encodable_buffered_position_ms));
@@ -1057,7 +1102,7 @@ WirePlaybackState WirePlaybackState::FromEncodableList(const EncodableList& list
 }
 
 bool WirePlaybackState::operator==(const WirePlaybackState& other) const {
-  return PigeonInternalDeepEquals(playing_, other.playing_) && PigeonInternalDeepEquals(processing_state_, other.processing_state_) && PigeonInternalDeepEquals(position_ms_, other.position_ms_) && PigeonInternalDeepEquals(buffered_position_ms_, other.buffered_position_ms_) && PigeonInternalDeepEquals(speed_, other.speed_) && PigeonInternalDeepEquals(update_time_ms_, other.update_time_ms_) && PigeonInternalDeepEquals(is_live_, other.is_live_) && PigeonInternalDeepEquals(is_seek_, other.is_seek_) && PigeonInternalDeepEquals(repeat_mode_, other.repeat_mode_) && PigeonInternalDeepEquals(shuffle_enabled_, other.shuffle_enabled_) && PigeonInternalDeepEquals(enabled_actions_, other.enabled_actions_) && PigeonInternalDeepEquals(can_go_next_, other.can_go_next_) && PigeonInternalDeepEquals(can_go_previous_, other.can_go_previous_);
+  return PigeonInternalDeepEquals(playing_, other.playing_) && PigeonInternalDeepEquals(processing_state_, other.processing_state_) && PigeonInternalDeepEquals(position_ms_, other.position_ms_) && PigeonInternalDeepEquals(buffered_position_ms_, other.buffered_position_ms_) && PigeonInternalDeepEquals(speed_, other.speed_) && PigeonInternalDeepEquals(update_time_ms_, other.update_time_ms_) && PigeonInternalDeepEquals(is_live_, other.is_live_) && PigeonInternalDeepEquals(is_seek_, other.is_seek_) && PigeonInternalDeepEquals(is_liked_, other.is_liked_) && PigeonInternalDeepEquals(repeat_mode_, other.repeat_mode_) && PigeonInternalDeepEquals(shuffle_enabled_, other.shuffle_enabled_) && PigeonInternalDeepEquals(enabled_actions_, other.enabled_actions_) && PigeonInternalDeepEquals(primary_notification_actions_, other.primary_notification_actions_) && PigeonInternalDeepEquals(overflow_notification_actions_, other.overflow_notification_actions_) && PigeonInternalDeepEquals(can_go_next_, other.can_go_next_) && PigeonInternalDeepEquals(can_go_previous_, other.can_go_previous_);
 }
 
 bool WirePlaybackState::operator!=(const WirePlaybackState& other) const {
@@ -1074,9 +1119,12 @@ size_t WirePlaybackState::Hash() const {
   result = result * 31 + PigeonInternalDeepHash(update_time_ms_);
   result = result * 31 + PigeonInternalDeepHash(is_live_);
   result = result * 31 + PigeonInternalDeepHash(is_seek_);
+  result = result * 31 + PigeonInternalDeepHash(is_liked_);
   result = result * 31 + PigeonInternalDeepHash(repeat_mode_);
   result = result * 31 + PigeonInternalDeepHash(shuffle_enabled_);
   result = result * 31 + PigeonInternalDeepHash(enabled_actions_);
+  result = result * 31 + PigeonInternalDeepHash(primary_notification_actions_);
+  result = result * 31 + PigeonInternalDeepHash(overflow_notification_actions_);
   result = result * 31 + PigeonInternalDeepHash(can_go_next_);
   result = result * 31 + PigeonInternalDeepHash(can_go_previous_);
   return result;
@@ -1107,12 +1155,18 @@ std::ostream& operator<<(
   os << PigeonInternalToString(obj.is_live_);
   os << ", is_seek: ";
   os << PigeonInternalToString(obj.is_seek_);
+  os << ", is_liked: ";
+  os << PigeonInternalToString(obj.is_liked_);
   os << ", repeat_mode: ";
   os << PigeonInternalToString(obj.repeat_mode_);
   os << ", shuffle_enabled: ";
   os << PigeonInternalToString(obj.shuffle_enabled_);
   os << ", enabled_actions: ";
   os << PigeonInternalToString(obj.enabled_actions_);
+  os << ", primary_notification_actions: ";
+  os << PigeonInternalToString(obj.primary_notification_actions_);
+  os << ", overflow_notification_actions: ";
+  os << PigeonInternalToString(obj.overflow_notification_actions_);
   os << ", can_go_next: ";
   os << PigeonInternalToString(obj.can_go_next_);
   os << ", can_go_previous: ";

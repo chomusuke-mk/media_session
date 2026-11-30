@@ -6,16 +6,22 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 
 /**
  * Foreground [MediaSessionService] hosting Android's Jetpack Media3
- * [MediaSession], notification lifecycle, lock-screen controls, and headset/Auto
- * media browser connections.
+ * [MediaSession], ordered [CommandButton] preferences, custom actions (like,
+ * shuffle, repeat), notification lifecycle, and lock-screen controls.
  */
 @OptIn(UnstableApi::class)
 class MediaSessionPlaybackService : MediaSessionService() {
@@ -41,7 +47,12 @@ class MediaSessionPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(notificationProvider)
 
         val player = MediaSessionRegistry.ensurePlayer()
+        val initialButtons = Media3CommandButtonFactory.buildCommandButtons(
+            MediaSessionRegistry.currentPlaybackState(),
+        )
         val sessionBuilder = MediaSession.Builder(this, player)
+            .setCallback(MediaSessionCallback())
+            .setMediaButtonPreferences(initialButtons)
         buildSessionActivityPendingIntent()?.let { pendingIntent ->
             sessionBuilder.setSessionActivity(pendingIntent)
         }
@@ -87,6 +98,16 @@ class MediaSessionPlaybackService : MediaSessionService() {
         mediaSession = null
         NativeMediaLogger.info(TAG) { "MediaSessionPlaybackService destroyed" }
         super.onDestroy()
+    }
+
+    /**
+     * Pushes an updated ordered [buttons] layout to Android SystemUI,
+     * Android Auto, Wear OS, and connected Media3 controllers.
+     *
+     * @param buttons Ordered list of [CommandButton] instances.
+     */
+    internal fun updateMediaButtonPreferences(buttons: List<CommandButton>) {
+        mediaSession?.setMediaButtonPreferences(buttons)
     }
 
     /** Stops foreground promotion and terminates this service cleanly. */
@@ -135,5 +156,47 @@ class MediaSessionPlaybackService : MediaSessionService() {
         launchIntent.putExtra(MediaSessionRegistry.EXTRA_FROM_MEDIA_NOTIFICATION, true)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return PendingIntent.getActivity(this, 0, launchIntent, flags)
+    }
+
+    private inner class MediaSessionCallback : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                .buildUpon()
+                .add(SessionCommand(Media3CommandButtonFactory.ACTION_TOGGLE_LIKE, Bundle.EMPTY))
+                .add(SessionCommand(Media3CommandButtonFactory.ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .add(SessionCommand(Media3CommandButtonFactory.ACTION_CYCLE_REPEAT, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            when (customCommand.customAction) {
+                Media3CommandButtonFactory.ACTION_TOGGLE_LIKE -> {
+                    MediaSessionRegistry.dispatchAction(WireMediaAction.TOGGLE_LIKE)
+                }
+                Media3CommandButtonFactory.ACTION_TOGGLE_SHUFFLE -> {
+                    val nextShuffle = !MediaSessionRegistry.currentPlaybackState().shuffleEnabled
+                    MediaSessionRegistry.dispatchSetShuffle(nextShuffle)
+                }
+                Media3CommandButtonFactory.ACTION_CYCLE_REPEAT -> {
+                    val currentRepeat = MediaSessionRegistry.currentPlaybackState().repeatMode
+                    MediaSessionRegistry.dispatchSetRepeatMode(
+                        Media3CommandButtonFactory.cycleRepeatMode(currentRepeat),
+                    )
+                }
+                else -> return super.onCustomCommand(session, controller, customCommand, args)
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
     }
 }

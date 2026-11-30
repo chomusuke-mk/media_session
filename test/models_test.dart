@@ -218,11 +218,13 @@ void main() {
         position: const Duration(seconds: 5),
         positionUpdatedAt: now,
         bufferedPosition: const Duration(seconds: 20),
+        isLiked: false,
         enabledActions: const <MediaAction>{
           MediaAction.pause,
           MediaAction.play,
         },
       );
+      final liked = a.copyWith(isLiked: true);
       final cleared = a.copyWith(
         positionUpdatedAt: null,
         bufferedPosition: null,
@@ -230,6 +232,8 @@ void main() {
 
       expect(a, equals(b));
       expect(a.hashCode, equals(b.hashCode));
+      expect(liked.isLiked, isTrue);
+      expect(liked, isNot(equals(a)));
       expect(cleared.positionUpdatedAt, isNull);
       expect(cleared.bufferedPosition, isNull);
     });
@@ -250,11 +254,18 @@ void main() {
       final configB = configA.copyWith(
         androidNotificationIcon: 'drawable/ic_media',
         linuxDesktopEntry: 'tachyon',
+        notificationActions: const <MediaAction>[
+          MediaAction.toggleLike,
+          MediaAction.play,
+        ],
+        maxNotificationActions: 4,
         logLevel: MediaSessionLogLevel.verbose,
       );
       final cleared = configB.copyWith(
         androidNotificationIcon: null,
         linuxDesktopEntry: null,
+        notificationActions: null,
+        maxNotificationActions: 5,
         logLevel: null,
       );
 
@@ -268,6 +279,11 @@ void main() {
       );
       expect(configB.androidNotificationIcon, 'drawable/ic_media');
       expect(configB.linuxDesktopEntry, 'tachyon');
+      expect(
+        configB.notificationActions,
+        const <MediaAction>[MediaAction.toggleLike, MediaAction.play],
+      );
+      expect(configB.maxNotificationActions, 4);
       expect(configB.logLevel, MediaSessionLogLevel.verbose);
       expect(cleared, equals(configA));
     });

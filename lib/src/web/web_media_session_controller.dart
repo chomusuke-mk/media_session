@@ -5,6 +5,7 @@ import '../logging/media_session_log_level.dart';
 import '../logging/media_session_logger.dart';
 import '../models/media_artwork.dart';
 import '../models/media_item.dart';
+import '../models/media_notification_action_resolver.dart';
 import '../models/media_playback_state.dart';
 import '../models/media_session_config.dart';
 
@@ -192,10 +193,12 @@ class WebMediaSessionController {
   }
 
   /// Synchronizes `playbackState`, timeline `setPositionState`, and browser
-  /// action handlers from [state], honoring [isSeek] diagnostics.
+  /// action handlers from [state], honoring [isSeek] diagnostics and optional
+  /// [resolvedActions].
   Future<void> updatePlaybackState(
     MediaPlaybackState state, {
     bool isSeek = false,
+    ResolvedNotificationActions? resolvedActions,
   }) async {
     if (_disposed || !_initialized) return;
     _playbackState = state;
@@ -351,6 +354,7 @@ class WebMediaSessionController {
           desired.add('seekforward');
         case MediaAction.seekBackward:
           desired.add('seekbackward');
+        case MediaAction.toggleLike:
         case MediaAction.setSpeed:
         case MediaAction.setRepeatMode:
         case MediaAction.setShuffle:

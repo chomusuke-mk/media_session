@@ -56,9 +56,7 @@ internal object MediaSessionRegistry {
         ),
         logLevel = WireLogLevel.DEBUG,
     )
-    private var currentItem: WireMediaItem? = null
-    private var scaledArtworkBytes: ByteArray? = null
-    private var playbackState = WirePlaybackState(
+    private val idlePlaybackState = WirePlaybackState(
         playing = false,
         processingState = WireProcessingState.IDLE,
         positionMs = 0L,
@@ -67,12 +65,18 @@ internal object MediaSessionRegistry {
         updateTimeMs = 0L,
         isLive = false,
         isSeek = false,
+        isLiked = false,
         repeatMode = WireRepeatMode.OFF,
         shuffleEnabled = false,
         enabledActions = emptyList(),
+        primaryNotificationActions = emptyList(),
+        overflowNotificationActions = emptyList(),
         canGoNext = false,
         canGoPrevious = false,
     )
+    private var currentItem: WireMediaItem? = null
+    private var scaledArtworkBytes: ByteArray? = null
+    private var playbackState = idlePlaybackState
 
     /**
      * Binds the active Flutter engine's application [context] and outgoing [api]
@@ -195,6 +199,9 @@ internal object MediaSessionRegistry {
     fun updatePlaybackState(newState: WirePlaybackState) {
         playbackState = newState
         ensurePlayer().updatePlaybackState(newState)
+        service?.updateMediaButtonPreferences(
+            Media3CommandButtonFactory.buildCommandButtons(newState),
+        )
 
         val shouldRunForeground = newState.playing ||
             (newState.processingState != WireProcessingState.IDLE &&
@@ -236,6 +243,9 @@ internal object MediaSessionRegistry {
         ArtworkLoader.clearMemoryCache()
         currentItem = null
         scaledArtworkBytes = null
+        playbackState = idlePlaybackState
+        player?.updateItem(null, null)
+        player?.updatePlaybackState(idlePlaybackState)
 
         service?.stopSelfSafely()
         player = null
@@ -248,6 +258,13 @@ internal object MediaSessionRegistry {
      * @return Active [WireSessionConfig].
      */
     fun currentConfig(): WireSessionConfig = config
+
+    /**
+     * Returns the latest synchronized [WirePlaybackState].
+     *
+     * @return Active [WirePlaybackState] snapshot.
+     */
+    fun currentPlaybackState(): WirePlaybackState = playbackState
 
     /**
      * Supplies or creates the shared [CallbackMedia3Player] backing the active
@@ -279,6 +296,9 @@ internal object MediaSessionRegistry {
      */
     fun attachService(serviceInstance: MediaSessionPlaybackService) {
         service = serviceInstance
+        serviceInstance.updateMediaButtonPreferences(
+            Media3CommandButtonFactory.buildCommandButtons(playbackState),
+        )
     }
 
     /**
@@ -314,7 +334,8 @@ internal object MediaSessionRegistry {
         }
     }
 
-    private fun dispatchAction(action: WireMediaAction) {
+    /** Dispatches a transport control action back to the Dart isolate. */
+    fun dispatchAction(action: WireMediaAction) {
         val api = flutterApi ?: return
         mainScope.launch {
             try {
@@ -334,7 +355,8 @@ internal object MediaSessionRegistry {
         }
     }
 
-    private fun dispatchSetRepeatMode(mode: WireRepeatMode) {
+    /** Dispatches a repeat-mode update back to the Dart isolate. */
+    fun dispatchSetRepeatMode(mode: WireRepeatMode) {
         val api = flutterApi ?: return
         mainScope.launch {
             try {
@@ -344,7 +366,8 @@ internal object MediaSessionRegistry {
         }
     }
 
-    private fun dispatchSetShuffle(enabled: Boolean) {
+    /** Dispatches a shuffle-mode update back to the Dart isolate. */
+    fun dispatchSetShuffle(enabled: Boolean) {
         val api = flutterApi ?: return
         mainScope.launch {
             try {

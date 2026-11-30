@@ -114,11 +114,13 @@ void main() {
           positionUpdatedAt: anchor,
           speed: 1.25,
           isLive: false,
+          isLiked: true,
           repeatMode: MediaRepeatMode.all,
           shuffleEnabled: true,
           enabledActions: const <MediaAction>{
             MediaAction.pause,
             MediaAction.seek,
+            MediaAction.toggleLike,
           },
           canGoNext: true,
         ),
@@ -132,6 +134,7 @@ void main() {
       expect(wireState.updateTimeMs, anchor.millisecondsSinceEpoch);
       expect(wireState.isLive, isFalse);
       expect(wireState.isSeek, isTrue);
+      expect(wireState.isLiked, isTrue);
       expect(wireState.repeatMode, WireRepeatMode.all);
       expect(wireState.shuffleEnabled, isTrue);
       expect(
@@ -139,6 +142,15 @@ void main() {
         containsAll(<WireMediaAction>[
           WireMediaAction.pause,
           WireMediaAction.seek,
+          WireMediaAction.toggleLike,
+        ]),
+      );
+      expect(
+        wireState.primaryNotificationActions,
+        containsAllInOrder(<WireMediaAction>[
+          WireMediaAction.toggleLike,
+          WireMediaAction.pause,
+          WireMediaAction.skipToNext,
         ]),
       );
       expect(wireState.canGoNext, isTrue);

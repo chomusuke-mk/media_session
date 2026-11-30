@@ -5,6 +5,7 @@ import 'src/logging/media_session_log_level.dart';
 import 'src/logging/media_session_logger.dart';
 import 'src/messages.g.dart';
 import 'src/models/media_item.dart';
+import 'src/models/media_notification_action_resolver.dart';
 import 'src/models/media_playback_state.dart';
 import 'src/models/media_session_config.dart';
 import 'src/pigeon_mapper.dart';
@@ -64,9 +65,14 @@ class MediaSessionPigeon extends MediaSessionPlatform {
   Future<void> updatePlaybackState(
     MediaPlaybackState state, {
     bool isSeek = false,
+    ResolvedNotificationActions? resolvedActions,
   }) {
     return _hostApi.updatePlaybackState(
-      PigeonMapper.toWirePlaybackState(state, isSeek: isSeek),
+      PigeonMapper.toWirePlaybackState(
+        state,
+        isSeek: isSeek,
+        resolvedActions: resolvedActions,
+      ),
     );
   }
 

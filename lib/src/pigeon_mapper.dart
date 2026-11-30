@@ -2,6 +2,7 @@ import 'logging/media_session_log_level.dart';
 import 'messages.g.dart';
 import 'models/audio_focus.dart';
 import 'models/media_item.dart';
+import 'models/media_notification_action_resolver.dart';
 import 'models/media_playback_state.dart';
 import 'models/media_session_config.dart';
 
@@ -75,6 +76,7 @@ abstract final class PigeonMapper {
       MediaAction.skipToPrevious => WireMediaAction.skipToPrevious,
       MediaAction.seekForward => WireMediaAction.seekForward,
       MediaAction.seekBackward => WireMediaAction.seekBackward,
+      MediaAction.toggleLike => WireMediaAction.toggleLike,
       MediaAction.setSpeed => WireMediaAction.setSpeed,
       MediaAction.setRepeatMode => WireMediaAction.setRepeatMode,
       MediaAction.setShuffle => WireMediaAction.setShuffle,
@@ -92,6 +94,7 @@ abstract final class PigeonMapper {
       WireMediaAction.skipToPrevious => MediaAction.skipToPrevious,
       WireMediaAction.seekForward => MediaAction.seekForward,
       WireMediaAction.seekBackward => MediaAction.seekBackward,
+      WireMediaAction.toggleLike => MediaAction.toggleLike,
       WireMediaAction.setSpeed => MediaAction.setSpeed,
       WireMediaAction.setRepeatMode => MediaAction.setRepeatMode,
       WireMediaAction.setShuffle => MediaAction.setShuffle,
@@ -188,15 +191,19 @@ abstract final class PigeonMapper {
   }
 
   /// Converts a [MediaPlaybackState] into [WirePlaybackState], tagging [isSeek]
-  /// discontinuities and defaulting missing anchor timestamps from [fallbackNow].
+  /// discontinuities, defaulting missing anchor timestamps from [fallbackNow],
+  /// and attaching [resolvedActions] notification slot assignments.
   static WirePlaybackState toWirePlaybackState(
     MediaPlaybackState state, {
     bool isSeek = false,
     DateTime? fallbackNow,
+    ResolvedNotificationActions? resolvedActions,
   }) {
     final anchorMs = (state.positionUpdatedAt ?? fallbackNow ?? DateTime.now())
         .toUtc()
         .millisecondsSinceEpoch;
+    final resolved =
+        resolvedActions ?? MediaNotificationActionResolver.resolve(state: state);
     return WirePlaybackState(
       playing: state.playing,
       processingState: toWireProcessingState(state.processingState),
@@ -206,9 +213,16 @@ abstract final class PigeonMapper {
       updateTimeMs: anchorMs,
       isLive: state.isLive,
       isSeek: isSeek,
+      isLiked: state.isLiked,
       repeatMode: toWireRepeatMode(state.repeatMode),
       shuffleEnabled: state.shuffleEnabled,
       enabledActions: state.enabledActions
+          .map(toWireMediaAction)
+          .toList(growable: false),
+      primaryNotificationActions: resolved.primary
+          .map(toWireMediaAction)
+          .toList(growable: false),
+      overflowNotificationActions: resolved.overflow
           .map(toWireMediaAction)
           .toList(growable: false),
       canGoNext: state.canGoNext,
