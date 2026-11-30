@@ -135,7 +135,10 @@ List<ExampleTrack> buildDemoTracks() {
       accentColorValue: 0xFF1F9D88,
       duration: const Duration(seconds: 20),
       artwork: MediaArtwork(
-        Uri.parse('https://picsum.photos/id/1015/400/400'),
+        Uri.parse(
+          'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80',
+        ),
+        mimeType: 'image/jpeg',
       ),
       wavBytes: buildSynthTrackWav(
         duration: const Duration(seconds: 20),

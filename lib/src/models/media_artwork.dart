@@ -52,8 +52,11 @@ class MediaArtwork {
           'MediaArtwork byte list must not be empty.',
         );
       }
+      final copied = Uint8List.fromList(source);
       return MediaArtwork._(
-        bytes: Uint8List.fromList(source).asUnmodifiableView(),
+        // Avoid UnmodifiableUint8ListView on Web so bytes remain a native
+        // JS Uint8Array compatible with dart:js_interop and Image.memory.
+        bytes: kIsWeb ? copied : copied.asUnmodifiableView(),
         mimeType: normalizedMimeType,
       );
     }
@@ -77,8 +80,12 @@ class MediaArtwork {
 
   final Uint8List? _bytes;
 
-  /// Immutable view of encoded artwork bytes (for example PNG, JPEG, or WebP),
+  /// Defensively copied encoded artwork bytes (for example PNG, JPEG, or WebP),
   /// or `null` when backed by [uri].
+  ///
+  /// Wrapped in an unmodifiable view on native platforms, and stored as a
+  /// freshly copied JS-backed [Uint8List] on Web so callers such as
+  /// `Image.memory` and `dart:js_interop` receive a native typed array.
   Uint8List? get bytes => _bytes;
 
   /// Optional MIME type hint for encoded artwork bytes or ambiguous URIs

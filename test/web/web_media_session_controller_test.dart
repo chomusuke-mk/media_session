@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,14 +6,26 @@ import 'package:media_session/media_session.dart';
 import 'package:media_session/src/web/web_media_session_controller.dart';
 
 class _FakeWebBridge implements WebMediaSessionBridge {
-  _FakeWebBridge({this.supported = true});
+  _FakeWebBridge({
+    this.supported = true,
+    this.crossOriginIsolated = false,
+    this.onFetchArtworkBlobUrl,
+  });
 
   final bool supported;
+  final bool crossOriginIsolated;
+  bool throwOnCreateBlob = false;
+  Future<WebFetchedArtworkBlob?> Function(String url)? onFetchArtworkBlobUrl;
+
   final List<String> ops = <String>[];
   final Map<String, WebMediaActionHandler?> handlers =
       <String, WebMediaActionHandler?>{};
   final List<String> createdBlobs = <String>[];
+  final List<String> fetchedUrls = <String>[];
   final List<String> revokedBlobs = <String>[];
+  final List<({String title, String? artist, String? artworkSrc, String? artworkMimeType})>
+      metadataHistory =
+      <({String title, String? artist, String? artworkSrc, String? artworkMimeType})>[];
 
   String? lastTitle;
   String? lastArtist;
@@ -28,6 +41,9 @@ class _FakeWebBridge implements WebMediaSessionBridge {
   bool get isSupported => supported;
 
   @override
+  bool get isCrossOriginIsolated => crossOriginIsolated;
+
+  @override
   void setMetadata({
     required String title,
     String? artist,
@@ -35,6 +51,12 @@ class _FakeWebBridge implements WebMediaSessionBridge {
     String? artworkMimeType,
   }) {
     ops.add('setMetadata');
+    metadataHistory.add((
+      title: title,
+      artist: artist,
+      artworkSrc: artworkSrc,
+      artworkMimeType: artworkMimeType,
+    ));
     lastTitle = title;
     lastArtist = artist;
     lastArtworkSrc = artworkSrc;
@@ -90,10 +112,25 @@ class _FakeWebBridge implements WebMediaSessionBridge {
 
   @override
   String createBlobUrl(Uint8List bytes, {String? mimeType}) {
+    if (throwOnCreateBlob) {
+      throw StateError('Simulated blob creation failure');
+    }
     final url = 'blob:fake/${_nextBlobId++}:${mimeType ?? 'unknown'}';
     ops.add('createBlob:$url');
     createdBlobs.add(url);
     return url;
+  }
+
+  @override
+  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(String url) async {
+    ops.add('fetchArtwork:$url');
+    fetchedUrls.add(url);
+    if (onFetchArtworkBlobUrl != null) {
+      return onFetchArtworkBlobUrl!(url);
+    }
+    final blobUrl = 'blob:fetched/${_nextBlobId++}';
+    createdBlobs.add(blobUrl);
+    return (blobUrl: blobUrl, mimeType: 'image/jpeg');
   }
 
   @override
@@ -368,6 +405,173 @@ void main() {
       expect(bridge.lastPlaybackState, 'none');
       expect(bridge.lastTitle, isNull);
       expect(bridge.revokedBlobs, contains(blobBeforeDispose));
+    });
+
+    test('still publishes text metadata and controls when createBlobUrl throws',
+        () async {
+      bridge.throwOnCreateBlob = true;
+      await controller.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+
+      await controller.updateItem(
+        MediaItem<Object?>(
+          id: 'err-blob-1',
+          title: 'Aurora Arpeggio',
+          subtitle: 'Ensemble',
+          duration: const Duration(seconds: 30),
+          artwork: MediaArtwork(
+            Uint8List.fromList(<int>[0x89, 0x50, 0x4e, 0x47]),
+            mimeType: 'image/png',
+          ),
+        ),
+      );
+
+      expect(bridge.lastTitle, 'Aurora Arpeggio');
+      expect(bridge.lastArtist, 'Ensemble');
+      expect(bridge.lastArtworkSrc, isNull);
+      expect(bridge.lastPositionState?.duration, 30.0);
+      expect(controller.debugRegisteredActions, contains('play'));
+    });
+
+    test('resolves HTTPS artwork to same-origin Blob when crossOriginIsolated is true',
+        () async {
+      final isolatedBridge = _FakeWebBridge(crossOriginIsolated: true);
+      final isolatedController = WebMediaSessionController(
+        bridge: isolatedBridge,
+        clock: () => clockNow,
+      );
+      await isolatedController.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+
+      final art = MediaArtwork('https://cdn.example.com/cover.jpg');
+      await isolatedController.updateItem(
+        MediaItem<Object?>(
+          id: 'remote-1',
+          title: 'Deep Focus Live',
+          subtitle: 'Synth Radio',
+          artwork: art,
+        ),
+      );
+
+      // First call immediately sets text metadata without triggering blocked URL.
+      expect(isolatedBridge.metadataHistory.first.title, 'Deep Focus Live');
+      expect(isolatedBridge.metadataHistory.first.artworkSrc, isNull);
+
+      // Flush microtask queue so async CORS fetch completes.
+      await pumpEventQueue();
+      expect(isolatedBridge.fetchedUrls, <String>['https://cdn.example.com/cover.jpg']);
+      expect(isolatedBridge.lastArtworkSrc, 'blob:fetched/1');
+      expect(isolatedBridge.lastArtworkMimeType, 'image/jpeg');
+      expect(isolatedController.debugActiveBlobUrl, 'blob:fetched/1');
+
+      // Identical remote artwork reuses existing resolved blob URL.
+      await isolatedController.updateItem(
+        MediaItem<Object?>(
+          id: 'remote-1',
+          title: 'Deep Focus Live (Updated)',
+          subtitle: 'Synth Radio',
+          artwork: art,
+        ),
+      );
+      expect(isolatedBridge.fetchedUrls, hasLength(1));
+      expect(isolatedBridge.lastArtworkSrc, 'blob:fetched/1');
+
+      await isolatedController.dispose();
+      expect(isolatedBridge.revokedBlobs, contains('blob:fetched/1'));
+    });
+
+    test('revokes stale remote Blob if track changes or controller disposes mid-fetch',
+        () async {
+      final firstCompleter = Completer<WebFetchedArtworkBlob?>();
+      final isolatedBridge = _FakeWebBridge(
+        crossOriginIsolated: true,
+        onFetchArtworkBlobUrl: (url) {
+          if (url.endsWith('/first.jpg')) {
+            return firstCompleter.future;
+          }
+          return Future<WebFetchedArtworkBlob?>.value(
+            (blobUrl: 'blob:fetched/second', mimeType: 'image/png'),
+          );
+        },
+      );
+      final isolatedController = WebMediaSessionController(
+        bridge: isolatedBridge,
+        clock: () => clockNow,
+      );
+      await isolatedController.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+
+      await isolatedController.updateItem(
+        MediaItem<Object?>(
+          id: 't1',
+          title: 'Track 1',
+          artwork: MediaArtwork('https://cdn.example.com/first.jpg'),
+        ),
+      );
+      await isolatedController.updateItem(
+        MediaItem<Object?>(
+          id: 't2',
+          title: 'Track 2',
+          artwork: MediaArtwork('https://cdn.example.com/second.png'),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(isolatedBridge.lastTitle, 'Track 2');
+      expect(isolatedBridge.lastArtworkSrc, 'blob:fetched/second');
+
+      // Stale first fetch resolves now: must be revoked immediately without overwriting.
+      firstCompleter.complete(
+        (blobUrl: 'blob:fetched/stale', mimeType: 'image/jpeg'),
+      );
+      await pumpEventQueue();
+
+      expect(isolatedBridge.lastTitle, 'Track 2');
+      expect(isolatedBridge.lastArtworkSrc, 'blob:fetched/second');
+      expect(isolatedBridge.revokedBlobs, contains('blob:fetched/stale'));
+
+      await isolatedController.dispose();
+      expect(isolatedBridge.revokedBlobs, contains('blob:fetched/second'));
+    });
+
+    test('falls back to original HTTPS URL when CORS fetch returns null',
+        () async {
+      final isolatedBridge = _FakeWebBridge(
+        crossOriginIsolated: true,
+        onFetchArtworkBlobUrl: (_) async => null,
+      );
+      final isolatedController = WebMediaSessionController(
+        bridge: isolatedBridge,
+        clock: () => clockNow,
+      );
+      await isolatedController.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+
+      await isolatedController.updateItem(
+        MediaItem<Object?>(
+          id: 'corp-only',
+          title: 'CORP Only Track',
+          artwork: MediaArtwork(
+            'https://cdn.example.com/corp-image.jpg',
+            mimeType: 'image/jpeg',
+          ),
+        ),
+      );
+      await pumpEventQueue();
+
+      expect(
+        isolatedBridge.lastArtworkSrc,
+        'https://cdn.example.com/corp-image.jpg',
+      );
+      expect(isolatedBridge.lastArtworkMimeType, 'image/jpeg');
     });
   });
 }

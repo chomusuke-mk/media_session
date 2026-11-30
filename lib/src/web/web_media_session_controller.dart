@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../media_session_platform_interface.dart';
@@ -30,6 +32,10 @@ class WebMediaActionDetails {
   final bool? fastSeek;
 }
 
+/// Result returned by [WebMediaSessionBridge.fetchArtworkBlobUrl] containing a
+/// same-origin object URL and optional detected MIME type.
+typedef WebFetchedArtworkBlob = ({String blobUrl, String? mimeType});
+
 /// Callback invoked by [WebMediaSessionBridge] when the browser triggers an OS
 /// or page media control action, carrying optional event [details].
 typedef WebMediaActionHandler = void Function(WebMediaActionDetails? details);
@@ -41,6 +47,12 @@ abstract interface class WebMediaSessionBridge {
   /// Whether `navigator.mediaSession` is available in the active browser
   /// context.
   bool get isSupported;
+
+  /// Whether the hosting page runs under cross-origin isolation
+  /// (`COOP: same-origin` + `COEP: require-corp`), where browser
+  /// `MediaSession` artwork fetches fail unless remote URLs carry CORP headers
+  /// or are resolved to same-origin `blob:` URLs via CORS.
+  bool get isCrossOriginIsolated;
 
   /// Assigns `navigator.mediaSession.metadata` from [title], optional
   /// [artist], optional [artworkSrc], and optional [artworkMimeType].
@@ -75,6 +87,11 @@ abstract interface class WebMediaSessionBridge {
   /// Allocates an object URL backed by encoded [bytes] and optional [mimeType].
   String createBlobUrl(Uint8List bytes, {String? mimeType});
 
+  /// Fetches a remote image [url] using CORS and wraps it in a same-origin
+  /// `blob:` URL so `COEP: require-corp` documents can display it safely,
+  /// returning `null` if the remote server rejects CORS or returns an error.
+  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(String url);
+
   /// Revokes a previously allocated Blob object [url] to release browser RAM.
   void revokeBlobUrl(String url);
 }
@@ -100,7 +117,9 @@ class WebMediaSessionController {
   bool _disposed = false;
 
   String? _activeBlobUrl;
+  String? _activeBlobMimeType;
   MediaArtwork? _lastBlobArtwork;
+  int _itemGeneration = 0;
   final Set<String> _registeredActions = <String>{};
 
   /// Active Blob URL currently owned by this controller, if any.
@@ -144,8 +163,10 @@ class WebMediaSessionController {
   }
 
   /// Pushes active metadata and artwork from [item] into `MediaMetadata`,
-  /// managing object URL lifetimes for raw byte artworks.
+  /// managing object URL lifetimes for raw byte artworks and cross-origin
+  /// isolated remote artworks.
   Future<void> updateItem(MediaItem<Object?>? item) async {
+    final generation = ++_itemGeneration;
     if (_disposed || !_initialized) return;
     _currentItem = item;
 
@@ -170,16 +191,57 @@ class WebMediaSessionController {
       if (_lastBlobArtwork == artwork && _activeBlobUrl != null) {
         artworkSrc = _activeBlobUrl;
       } else {
-        final nextUrl = _bridge.createBlobUrl(bytes, mimeType: artworkMimeType);
-        _revokeActiveBlobUrl();
-        _activeBlobUrl = nextUrl;
-        _lastBlobArtwork = artwork;
-        artworkSrc = nextUrl;
+        try {
+          final nextUrl = _bridge.createBlobUrl(bytes, mimeType: artworkMimeType);
+          _revokeActiveBlobUrl();
+          _activeBlobUrl = nextUrl;
+          _activeBlobMimeType = artworkMimeType;
+          _lastBlobArtwork = artwork;
+          artworkSrc = nextUrl;
+        } catch (e) {
+          MediaSessionLogger.warn(
+            'Failed creating artwork Blob URL on Web: $e',
+            tag: 'web',
+          );
+          _revokeActiveBlobUrl();
+          artworkSrc = null;
+        }
       }
     } else if (artwork.uri != null) {
-      _revokeActiveBlobUrl();
-      artworkSrc = _resolveWebArtworkUri(artwork.uri!);
-      artworkMimeType = artwork.mimeType;
+      final resolved = _resolveWebArtworkUri(artwork.uri!);
+      final lowerResolved = resolved?.toLowerCase();
+      final isRemoteHttp = resolved != null &&
+          lowerResolved != null &&
+          (lowerResolved.startsWith('http://') ||
+              lowerResolved.startsWith('https://'));
+
+      if (resolved != null && isRemoteHttp && _bridge.isCrossOriginIsolated) {
+        if (_lastBlobArtwork == artwork && _activeBlobUrl != null) {
+          artworkSrc = _activeBlobUrl;
+          artworkMimeType = _activeBlobMimeType ?? artwork.mimeType;
+        } else {
+          _revokeActiveBlobUrl();
+          _bridge.setMetadata(
+            title: item.title,
+            artist: item.subtitle,
+          );
+          _syncPositionState();
+          _syncActionHandlers();
+          unawaited(
+            _loadCrossOriginArtwork(
+              generation: generation,
+              item: item,
+              artwork: artwork,
+              url: resolved,
+            ),
+          );
+          return;
+        }
+      } else {
+        _revokeActiveBlobUrl();
+        artworkSrc = resolved;
+        artworkMimeType = artwork.mimeType;
+      }
     }
 
     _bridge.setMetadata(
@@ -238,6 +300,7 @@ class WebMediaSessionController {
     if (_disposed) return;
     _disposed = true;
     _initialized = false;
+    _itemGeneration++;
     _callbacks = null;
     _currentItem = null;
 
@@ -262,9 +325,59 @@ class WebMediaSessionController {
   void _revokeActiveBlobUrl() {
     final url = _activeBlobUrl;
     _activeBlobUrl = null;
+    _activeBlobMimeType = null;
     _lastBlobArtwork = null;
     if (url != null && url.isNotEmpty) {
       _bridge.revokeBlobUrl(url);
+    }
+  }
+
+  Future<void> _loadCrossOriginArtwork({
+    required int generation,
+    required MediaItem<Object?> item,
+    required MediaArtwork artwork,
+    required String url,
+  }) async {
+    WebFetchedArtworkBlob? fetched;
+    try {
+      fetched = await _bridge.fetchArtworkBlobUrl(url);
+    } catch (e) {
+      MediaSessionLogger.debug(
+        'Cross-origin artwork fetch failed for "$url": $e',
+        tag: 'web',
+      );
+    }
+
+    if (_disposed ||
+        !_initialized ||
+        !_bridge.isSupported ||
+        generation != _itemGeneration) {
+      if (fetched != null && fetched.blobUrl.isNotEmpty) {
+        _bridge.revokeBlobUrl(fetched.blobUrl);
+      }
+      return;
+    }
+
+    if (fetched != null && fetched.blobUrl.isNotEmpty) {
+      _revokeActiveBlobUrl();
+      _activeBlobUrl = fetched.blobUrl;
+      _activeBlobMimeType = fetched.mimeType ?? artwork.mimeType;
+      _lastBlobArtwork = artwork;
+      _bridge.setMetadata(
+        title: item.title,
+        artist: item.subtitle,
+        artworkSrc: _activeBlobUrl,
+        artworkMimeType: _activeBlobMimeType,
+      );
+    } else {
+      // Fall back to the remote URL when CORS is unavailable (e.g. hosts that
+      // send Cross-Origin-Resource-Policy: cross-origin without ACAO).
+      _bridge.setMetadata(
+        title: item.title,
+        artist: item.subtitle,
+        artworkSrc: url,
+        artworkMimeType: artwork.mimeType,
+      );
     }
   }
 

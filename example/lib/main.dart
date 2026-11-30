@@ -259,7 +259,11 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
   void _onEngineChanged() {
     if (!mounted) return;
     setState(() {});
-    unawaited(_syncSessionNow());
+    unawaited(
+      _syncSessionNow().catchError((Object error, StackTrace _) {
+        _appendUiLog('[APP] Session sync error: $error');
+      }),
+    );
   }
 
   Future<void> _syncSessionNow({
@@ -273,8 +277,14 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
       return;
     }
     if (track != null && (forceItem || _lastItemId != track.id)) {
+      final previousItemId = _lastItemId;
       _lastItemId = track.id;
-      await session.updateItem(track.toMediaItem());
+      try {
+        await session.updateItem(track.toMediaItem());
+      } catch (_) {
+        _lastItemId = previousItemId;
+        rethrow;
+      }
     }
     final state = _buildPlaybackState(track);
     if (forceState || isSeek || _lastItemId != null) {

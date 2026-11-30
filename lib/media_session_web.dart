@@ -95,6 +95,15 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
   }
 
   @override
+  bool get isCrossOriginIsolated {
+    try {
+      return web.window.crossOriginIsolated;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
   void setMetadata({
     required String title,
     String? artist,
@@ -219,11 +228,46 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
 
   @override
   String createBlobUrl(Uint8List bytes, {String? mimeType}) {
-    final parts = <web.BlobPart>[bytes.toJS].toJS;
+    final parts = <web.BlobPart>[_toJsUint8Array(bytes)].toJS;
     final blob = mimeType != null && mimeType.isNotEmpty
         ? web.Blob(parts, web.BlobPropertyBag(type: mimeType))
         : web.Blob(parts);
     return web.URL.createObjectURL(blob);
+  }
+
+  static JSUint8Array _toJsUint8Array(Uint8List bytes) {
+    try {
+      return bytes.toJS;
+    } catch (_) {
+      return Uint8List.fromList(bytes).toJS;
+    }
+  }
+
+  @override
+  Future<WebFetchedArtworkBlob?> fetchArtworkBlobUrl(String url) async {
+    try {
+      final response = await web.window
+          .fetch(
+            url.toJS,
+            web.RequestInit(mode: 'cors', credentials: 'omit'),
+          )
+          .toDart;
+      if (!response.ok) return null;
+      final blob = await response.blob().toDart;
+      if (blob.size <= 0) return null;
+      final blobUrl = web.URL.createObjectURL(blob);
+      final detectedType = blob.type.trim();
+      return (
+        blobUrl: blobUrl,
+        mimeType: detectedType.isNotEmpty ? detectedType : null,
+      );
+    } catch (e) {
+      MediaSessionLogger.debug(
+        'Skipping CORS blob resolution for artwork "$url": $e',
+        tag: 'web',
+      );
+      return null;
+    }
   }
 
   @override

@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_session/media_session.dart';
 
@@ -29,13 +28,16 @@ void main() {
       expect(fromIntList.bytes, Uint8List.fromList(<int>[5, 6, 7]));
     });
 
-    test('defensively copies and locks raw byte buffers', () {
+    test('defensively copies raw byte buffers and locks them on native platforms', () {
       final raw = Uint8List.fromList(<int>[10, 20, 30]);
       final artwork = MediaArtwork(raw);
       raw[0] = 99;
 
       expect(artwork.bytes, Uint8List.fromList(<int>[10, 20, 30]));
-      expect(() => artwork.bytes![0] = 42, throwsUnsupportedError);
+      expect(identical(artwork.bytes, artwork.bytes), isTrue);
+      if (!kIsWeb) {
+        expect(() => artwork.bytes![0] = 42, throwsUnsupportedError);
+      }
     });
 
     test('classifies data, content, and asset URIs accurately', () {
