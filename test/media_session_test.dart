@@ -11,6 +11,8 @@ class _RecordingMediaSessionPlatform extends MediaSessionPlatform
   final List<MediaSessionLogLevel> logLevels = <MediaSessionLogLevel>[];
   final List<MediaItem<Object?>?> items = <MediaItem<Object?>?>[];
   final List<(MediaPlaybackState, bool)> states = <(MediaPlaybackState, bool)>[];
+  final List<ResolvedNotificationActions?> resolvedActionsHistory =
+      <ResolvedNotificationActions?>[];
   int focusRequests = 0;
   int focusAbandons = 0;
   int disposeCalls = 0;
@@ -42,6 +44,7 @@ class _RecordingMediaSessionPlatform extends MediaSessionPlatform
     ResolvedNotificationActions? resolvedActions,
   }) async {
     states.add((state, isSeek));
+    resolvedActionsHistory.add(resolvedActions);
   }
 
   @override
@@ -401,6 +404,66 @@ void main() {
       MediaSessionPlatform.instance = _UnimplementedLogLevelPlatform();
       await MediaSession.setLogLevel(MediaSessionLogLevel.error);
       expect(MediaSession.logLevel, MediaSessionLogLevel.error);
+    });
+
+    test('re-initializing resets deduplication and old session dispose does not tear down active session',
+        () async {
+      await session.initialize(
+        delegate: delegate,
+        config: const MediaSessionConfig(maxNotificationActions: 5),
+      );
+      await session.updateItem(
+        MediaItem<int>(
+          id: 't1',
+          title: 'Track 1',
+          duration: const Duration(seconds: 60),
+          data: 1,
+        ),
+      );
+      const state = MediaPlaybackState(
+        playing: true,
+        processingState: MediaProcessingState.ready,
+        position: Duration(seconds: 5),
+        enabledActions: <MediaAction>{
+          MediaAction.toggleLike,
+          MediaAction.skipToPrevious,
+          MediaAction.pause,
+          MediaAction.skipToNext,
+          MediaAction.setShuffle,
+        },
+        canGoNext: true,
+        canGoPrevious: true,
+      );
+      await session.updatePlaybackState(state);
+      expect(platform.resolvedActionsHistory.last?.primary.length, 5);
+
+      // Re-initialize in place with 3 max slots and push same state again.
+      await session.initialize(
+        delegate: delegate,
+        config: const MediaSessionConfig(maxNotificationActions: 3),
+      );
+      await session.updatePlaybackState(state);
+      expect(platform.states.length, 2);
+      expect(platform.resolvedActionsHistory.last?.primary.length, 3);
+
+      // Superseding with session2 and disposing session must not dispose platform.
+      final session2 = MediaSession<int>(clock: () => now);
+      final delegate2 = _RecordingDelegate<int>();
+      await session2.initialize(delegate: delegate2);
+      await session.dispose();
+      expect(platform.disposeCalls, 0);
+
+      await session2.updateItem(
+        MediaItem<int>(id: 't2', title: 'Track 2', data: 2),
+      );
+      await session2.updatePlaybackState(state);
+      expect(platform.items.last?.id, 't2');
+      platform.callbacks!.onAction(MediaAction.pause);
+      await Future<void>.delayed(Duration.zero);
+      expect(delegate2.log, contains('pause:2'));
+
+      await session2.dispose();
+      expect(platform.disposeCalls, 1);
     });
   });
 }

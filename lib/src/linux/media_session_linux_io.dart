@@ -224,6 +224,38 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     required MediaSessionConfig config,
     required MediaSessionPlatformCallbacks callbacks,
   }) async {
+    final isAlreadyReady = !_disposed &&
+        _mprisObject != null &&
+        (_client != null || (!Platform.isLinux && _clientFactory == null));
+    if (isAlreadyReady) {
+      final prevBus = MprisPathSanitizer.busName(_config.linuxMprisBusName);
+      final nextBus = MprisPathSanitizer.busName(config.linuxMprisBusName);
+      _config = config;
+      _callbacks = callbacks;
+
+      final client = _client;
+      if (prevBus != nextBus && client != null && _registeredBusName != null) {
+        final pendingLane = _emitLane;
+        if (pendingLane != null) {
+          try {
+            await pendingLane;
+          } catch (_) {}
+        }
+        await _releaseBusName(client);
+        if (!_disposed && _published && _hasActiveSession) {
+          await _acquireBusName(client);
+        }
+      }
+      if (!_disposed && _published) {
+        _scheduleSync(isMetadataChange: false);
+      }
+      MediaSessionLogger.debug(
+        'Reconfigured active Linux MPRIS2 backend in place.',
+        tag: 'mpris',
+      );
+      return;
+    }
+
     _disposed = false;
     _published = false;
     _registeredBusName = null;

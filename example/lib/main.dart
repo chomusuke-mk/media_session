@@ -106,8 +106,10 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
 
   double? _dragPositionMs;
   bool _hasAudioFocus = false;
+  bool _hasStartedPlayback = false;
   String? _lastItemId;
   bool _reconfiguring = false;
+  bool _pendingReconfigure = false;
   String? _statusNotice;
 
   @override
@@ -226,22 +228,29 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
   }
 
   Future<void> _initializeMediaSession() async {
-    final previous = _session;
-    final nextSession = MediaSession<ExampleTrack>();
-    await nextSession.initialize(
+    final existing = _session;
+    final targetSession = (existing != null && !existing.isDisposed)
+        ? existing
+        : MediaSession<ExampleTrack>();
+    await targetSession.initialize(
       delegate: _buildDelegate(),
       config: _buildConfig(),
     );
-    _session = nextSession;
-    await previous?.dispose();
+    _session = targetSession;
   }
 
   Future<void> _reconfigureSession() async {
-    if (_reconfiguring) return;
+    if (_reconfiguring) {
+      _pendingReconfigure = true;
+      return;
+    }
     _reconfiguring = true;
     try {
-      await _initializeMediaSession();
-      await _syncSessionNow(forceItem: true, forceState: true);
+      do {
+        _pendingReconfigure = false;
+        await _initializeMediaSession();
+        await _syncSessionNow(forceItem: true, forceState: true);
+      } while (_pendingReconfigure && mounted);
     } finally {
       _reconfiguring = false;
     }
@@ -278,11 +287,11 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
         ? MediaProcessingState.error
         : _engine.isBuffering
             ? MediaProcessingState.buffering
-            : _engine.isPlaying || _engine.position > Duration.zero
+            : _engine.isPlaying ||
+                    _hasStartedPlayback ||
+                    _engine.position > Duration.zero
                 ? MediaProcessingState.ready
-                : _engine.tracks.isEmpty
-                    ? MediaProcessingState.idle
-                    : MediaProcessingState.ready;
+                : MediaProcessingState.idle;
 
     final liked = track != null && _likedTrackIds.contains(track.id);
     final hasQueueNav = _engine.tracks.length > 1;
@@ -310,6 +319,7 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
   }
 
   Future<void> _playAndSync({int? index}) async {
+    _hasStartedPlayback = true;
     final session = _session;
     if (session != null && session.isInitialized && !_hasAudioFocus) {
       _hasAudioFocus = await session.requestAudioFocus();
@@ -324,6 +334,7 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
   }
 
   Future<void> _stopAndSync() async {
+    _hasStartedPlayback = false;
     await _engine.stop();
     if (_session != null && _session!.isInitialized && _hasAudioFocus) {
       await _session!.abandonAudioFocus();
@@ -925,6 +936,9 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
 class _ArtworkThumbnail extends StatelessWidget {
   const _ArtworkThumbnail({required this.track});
 
+  static final Map<String, Uint8List> _decodedDataUriCache =
+      <String, Uint8List>{};
+
   final ExampleTrack? track;
 
   @override
@@ -936,16 +950,25 @@ class _ArtworkThumbnail extends StatelessWidget {
     final artwork = current?.artwork;
     if (artwork != null) {
       if (artwork.bytes != null) {
-        child = Image.memory(artwork.bytes!, fit: BoxFit.cover);
+        child = Image.memory(
+          artwork.bytes!,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+        );
       } else if (artwork.uri != null && artwork.uri!.startsWith('data:')) {
         final decoded = _decodeDataUriBytes(artwork.uri!);
         if (decoded != null) {
-          child = Image.memory(decoded, fit: BoxFit.cover);
+          child = Image.memory(
+            decoded,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+          );
         }
       } else if (artwork.isNetwork && artwork.uri != null) {
         child = Image.network(
           artwork.uri!,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
           errorBuilder: (_, _, _) => Icon(Icons.radio, color: accent, size: 36),
         );
       }
@@ -962,11 +985,18 @@ class _ArtworkThumbnail extends StatelessWidget {
     );
   }
 
-  Uint8List? _decodeDataUriBytes(String dataUri) {
+  static Uint8List? _decodeDataUriBytes(String dataUri) {
+    final cached = _decodedDataUriCache[dataUri];
+    if (cached != null) return cached;
     final comma = dataUri.indexOf(',');
     if (comma < 0) return null;
     try {
-      return base64Decode(dataUri.substring(comma + 1));
+      final decoded = base64Decode(dataUri.substring(comma + 1));
+      if (_decodedDataUriCache.length >= 16) {
+        _decodedDataUriCache.remove(_decodedDataUriCache.keys.first);
+      }
+      _decodedDataUriCache[dataUri] = decoded;
+      return decoded;
     } catch (_) {
       return null;
     }

@@ -39,6 +39,7 @@ class MediaSession<T> {
   }) : _clock = clock ?? DateTime.now;
 
   static const int _driftResyncThresholdMs = 500;
+  static MediaSession<Object?>? _activeOwner;
 
   final DateTime Function() _clock;
   MediaSessionConfig _config = const MediaSessionConfig();
@@ -124,6 +125,8 @@ class MediaSession<T> {
     }
     _config = config;
     _delegate = delegate;
+    _hasDispatchedState = false;
+    _activeOwner = this;
     await MediaSessionPlatform.instance.initialize(
       config: config,
       callbacks: _buildCallbacks(),
@@ -329,11 +332,20 @@ class MediaSession<T> {
   /// Safe to call multiple times; subsequent calls are no-ops.
   Future<void> dispose() async {
     if (_disposed) return;
+    final ownsPlatform = identical(_activeOwner, this);
     _disposed = true;
     _initialized = false;
     _hasDispatchedState = false;
     _delegate = null;
     _currentItem = null;
+    if (!ownsPlatform) {
+      MediaSessionLogger.debug(
+        'Disposing superseded MediaSession<$T> without tearing down active platform session.',
+        tag: 'session',
+      );
+      return;
+    }
+    _activeOwner = null;
     MediaSessionLogger.info('Disposing MediaSession<$T>', tag: 'session');
     await MediaSessionPlatform.instance.dispose();
   }

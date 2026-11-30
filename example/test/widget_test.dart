@@ -13,6 +13,7 @@ class _RecordingExamplePlatform extends MediaSessionPlatform
   MediaPlaybackState? lastState;
   ResolvedNotificationActions? lastResolved;
   bool focusActive = false;
+  int disposeCalls = 0;
 
   @override
   Future<void> initialize({
@@ -52,7 +53,9 @@ class _RecordingExamplePlatform extends MediaSessionPlatform
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    disposeCalls++;
+  }
 }
 
 class _FakeDemoAudioEngine extends DemoAudioEngine {
@@ -253,6 +256,39 @@ void main() {
       await tester.pumpAndSettle();
       expect(platform.lastConfig?.maxNotificationActions, 3);
       expect(platform.lastResolved?.primary.length, 3);
+      expect(platform.disposeCalls, 0);
+
+      // Select Widescreen Horizon (16:9 data: URI) after modifying actions:
+      // session continues updating metadata & MemoryImage preserves Uint8List
+      // object identity across position ticks without flickering.
+      final horizonTile = find.text('Widescreen Horizon (16:9)');
+      await tester.scrollUntilVisible(
+        horizonTile,
+        -250.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(horizonTile);
+      await tester.pumpAndSettle();
+      await tester.tap(horizonTile);
+      await tester.pumpAndSettle();
+      expect(platform.lastItem?.id, 'track-horizon');
+
+      await tester.scrollUntilVisible(
+        find.byType(Image),
+        -250.0,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      final imageBeforeTick = tester.widget<Image>(find.byType(Image).first);
+      expect(imageBeforeTick.gaplessPlayback, isTrue);
+      final bytesBeforeTick = (imageBeforeTick.image as MemoryImage).bytes;
+
+      await engine.seek(const Duration(seconds: 4));
+      await tester.pump();
+      final imageAfterTick = tester.widget<Image>(find.byType(Image).first);
+      final bytesAfterTick = (imageAfterTick.image as MemoryImage).bytes;
+      expect(identical(bytesBeforeTick, bytesAfterTick), isTrue);
     },
   );
 }

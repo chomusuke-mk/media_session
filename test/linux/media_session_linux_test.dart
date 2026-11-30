@@ -613,6 +613,80 @@ void main() {
         ))
             .asStringVariantDict();
         expect(resumedMeta['xesam:title']?.asString(), 'D-Bus Resumed Track');
+
+        // Re-configuring while active keeps bus ownership, updates capabilities
+        // & metadata, and routes D-Bus calls to the new delegate callbacks.
+        final reconfiguredEvents = <String>[];
+        await liveLinux.initialize(
+          config: MediaSessionConfig(
+            linuxMprisBusName: uniqueSuffix,
+            linuxDesktopEntry: 'media_session_example',
+          ),
+          callbacks: MediaSessionPlatformCallbacks(
+            onAction: (action) =>
+                reconfiguredEvents.add('reconf:${action.name}'),
+            onSeek: (_) {},
+            onSetRepeatMode: (_) {},
+            onSetShuffle: (_) {},
+            onSetSpeed: (_) {},
+            onInterruption: (_) {},
+            onBecomingNoisy: () {},
+            onShowUiRequested: () {},
+            onTaskRemoved: () {},
+          ),
+        );
+        await liveLinux.updatePlaybackState(
+          const MediaPlaybackState(
+            playing: true,
+            processingState: MediaProcessingState.ready,
+            position: Duration(seconds: 3),
+            canGoPrevious: false,
+            enabledActions: <MediaAction>{
+              MediaAction.pause,
+              MediaAction.skipToNext,
+            },
+          ),
+        );
+        await liveLinux.updateItem(
+          MediaItem<Object?>(
+            id: 'live-track-3',
+            title: 'Post-Reconfigure Track',
+            duration: const Duration(seconds: 75),
+            artwork: MediaArtwork(_testPng(width: 192, height: 108)),
+          ),
+        );
+        await liveLinux.flushPendingSignalsForTest();
+
+        expect(await busNameExists(expectedBusName), isTrue);
+        expect(
+          (await remote.getProperty(
+            MprisDbusObject.playerInterface,
+            'CanGoPrevious',
+          ))
+              .asBoolean(),
+          isFalse,
+        );
+        final postReconfMeta = (await remote.getProperty(
+          MprisDbusObject.playerInterface,
+          'Metadata',
+        ))
+            .asStringVariantDict();
+        expect(
+          postReconfMeta['xesam:title']?.asString(),
+          'Post-Reconfigure Track',
+        );
+        expect(
+          postReconfMeta['mpris:artUrl']?.asString(),
+          startsWith('file://'),
+        );
+
+        await remote.callMethod(
+          MprisDbusObject.playerInterface,
+          'Pause',
+          const <DBusValue>[],
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(reconfiguredEvents, contains('reconf:pause'));
       } finally {
         await liveLinux.dispose();
         expect(await busNameExists('org.mpris.MediaPlayer2.media_session_test_$pid'), isFalse);
