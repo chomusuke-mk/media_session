@@ -21,10 +21,46 @@ import kotlin.math.max
 internal object ArtworkLoader {
     private const val TAG = "Artwork"
     private const val MAX_REMOTE_BYTES = 10 * 1024 * 1024
+    private const val MAX_INLINE_PASSTHROUGH_BYTES = 256 * 1024
+    private const val MAX_SYNC_BYTE_CACHE_KEY_BYTES = 64 * 1024
     private const val CONNECT_TIMEOUT_MS = 5000
     private const val READ_TIMEOUT_MS = 5000
 
     private val cache = object : LruCache<String, ByteArray>(8) {}
+
+    private fun buildCacheKey(
+        artworkUri: String?,
+        artworkBytes: ByteArray?,
+        maxSizePx: Int,
+    ): String? {
+        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+            return "bytes:${artworkBytes.contentHashCode()}:${artworkBytes.size}@$maxSizePx"
+        }
+        val cleanUri = artworkUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return "uri:$cleanUri@$maxSizePx"
+    }
+
+    /**
+     * Returns an immediately available in-memory cached artwork payload when
+     * already decoded, avoiding unnecessary coroutine scheduling and blank-art
+     * notification flicker on quick track revisits.
+     *
+     * Large raw byte buffers skip synchronous hashing on the main thread and
+     * resolve via [loadScaledArtworkBytes] on `Dispatchers.IO`.
+     */
+    fun getCachedArtworkBytes(
+        artworkUri: String?,
+        artworkBytes: ByteArray?,
+        maxSizePx: Int,
+    ): ByteArray? {
+        if (artworkBytes != null && artworkBytes.size > MAX_SYNC_BYTE_CACHE_KEY_BYTES) {
+            return null
+        }
+        val cacheKey = buildCacheKey(artworkUri, artworkBytes, maxSizePx) ?: return null
+        return synchronized(cache) {
+            cache.get(cacheKey)
+        }
+    }
 
     /**
      * Computes the largest power-of-two subsampling factor supported by
@@ -75,12 +111,7 @@ internal object ArtworkLoader {
         maxSizePx: Int,
     ): ByteArray? {
         val cleanUri = artworkUri?.trim()?.takeIf { it.isNotEmpty() }
-        val cacheKey = when {
-            artworkBytes != null && artworkBytes.isNotEmpty() ->
-                "bytes:${artworkBytes.contentHashCode()}:${artworkBytes.size}@$maxSizePx"
-            cleanUri != null -> "uri:$cleanUri@$maxSizePx"
-            else -> return null
-        }
+        val cacheKey = buildCacheKey(cleanUri, artworkBytes, maxSizePx) ?: return null
 
         synchronized(cache) {
             cache.get(cacheKey)?.let { return it }
@@ -90,7 +121,7 @@ internal object ArtworkLoader {
             ?: cleanUri?.let { readBytesFromUri(context, it) }
             ?: return null
 
-        val encoded = downscaleToPng(rawBytes, maxSizePx) ?: return null
+        val encoded = encodeBoundedArtwork(rawBytes, maxSizePx) ?: return null
         synchronized(cache) {
             cache.put(cacheKey, encoded)
         }
@@ -172,7 +203,7 @@ internal object ArtworkLoader {
         return buffer.toByteArray()
     }
 
-    private fun downscaleToPng(rawBytes: ByteArray, maxSizePx: Int): ByteArray? {
+    private fun encodeBoundedArtwork(rawBytes: ByteArray, maxSizePx: Int): ByteArray? {
         val boundsOptions = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
         }
@@ -181,6 +212,19 @@ internal object ArtworkLoader {
         val srcH = boundsOptions.outHeight
         if (srcW <= 0 || srcH <= 0) {
             return if (rawBytes.size <= 1_048_576) rawBytes else null
+        }
+
+        val mime = boundsOptions.outMimeType?.lowercase()
+        val isSupportedDirectFormat = mime == "image/jpeg" ||
+            mime == "image/png" ||
+            mime == "image/webp"
+        if (isSupportedDirectFormat &&
+            maxSizePx > 0 &&
+            srcW <= maxSizePx &&
+            srcH <= maxSizePx &&
+            rawBytes.size <= MAX_INLINE_PASSTHROUGH_BYTES
+        ) {
+            return rawBytes
         }
 
         val decodeOptions = BitmapFactory.Options().apply {
@@ -211,7 +255,13 @@ internal object ArtworkLoader {
             }
 
             val out = ByteArrayOutputStream()
-            if (!targetBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+            val format = if (targetBitmap.hasAlpha()) {
+                Bitmap.CompressFormat.PNG
+            } else {
+                Bitmap.CompressFormat.JPEG
+            }
+            val quality = if (format == Bitmap.CompressFormat.JPEG) 90 else 100
+            if (!targetBitmap.compress(format, quality, out)) {
                 return null
             }
             out.toByteArray()

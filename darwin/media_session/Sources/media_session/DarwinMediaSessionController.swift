@@ -37,6 +37,9 @@ internal final class DarwinMediaSessionController: MediaSessionHostApi {
   private var artworkTask: Task<Void, Never>?
   private var artworkGeneration: UInt64 = 0
   private var commandTargets: [(MPRemoteCommand, Any)] = []
+  private var lastCommandCapabilities: DarwinCommandCapabilities?
+  private var lastRepeatType: MPRepeatType?
+  private var lastShuffleType: MPShuffleType?
 
   /// Creates a controller bound to `binaryMessenger` and optional Flutter
   /// bundle `assetResolver`.
@@ -117,6 +120,16 @@ internal final class DarwinMediaSessionController: MediaSessionHostApi {
     if nextKey == nil {
       currentArtwork = nil
       currentArtworkKey = nil
+    } else if let key = nextKey, key == currentArtworkKey, currentArtwork != nil {
+      syncNowPlayingCenter()
+      syncRemoteCommands()
+      return
+    } else if let key = nextKey, let cached = artworkLoader.cachedArtwork(forKey: key) {
+      currentArtwork = cached
+      currentArtworkKey = key
+      syncNowPlayingCenter()
+      syncRemoteCommands()
+      return
     } else if nextKey != currentArtworkKey {
       currentArtwork = nil
       currentArtworkKey = nextKey
@@ -213,33 +226,71 @@ internal final class DarwinMediaSessionController: MediaSessionHostApi {
       state: playbackState,
       durationMs: currentItem?.durationMs
     )
+    let repeatType = DarwinNowPlayingMapper.toMPRepeatType(playbackState.repeatMode)
+    let shuffleType = DarwinNowPlayingMapper.toMPShuffleType(
+      enabled: playbackState.shuffleEnabled
+    )
+    let previousCaps = lastCommandCapabilities
     let center = MPRemoteCommandCenter.shared()
 
-    center.playCommand.isEnabled = capabilities.play
-    center.pauseCommand.isEnabled = capabilities.pause
-    center.togglePlayPauseCommand.isEnabled = capabilities.togglePlayPause
-    center.stopCommand.isEnabled = capabilities.stop
-    center.nextTrackCommand.isEnabled = capabilities.nextTrack
-    center.previousTrackCommand.isEnabled = capabilities.previousTrack
-    center.skipForwardCommand.isEnabled = capabilities.skipForward
-    center.skipBackwardCommand.isEnabled = capabilities.skipBackward
+    if previousCaps?.play != capabilities.play {
+      center.playCommand.isEnabled = capabilities.play
+    }
+    if previousCaps?.pause != capabilities.pause {
+      center.pauseCommand.isEnabled = capabilities.pause
+    }
+    if previousCaps?.togglePlayPause != capabilities.togglePlayPause {
+      center.togglePlayPauseCommand.isEnabled = capabilities.togglePlayPause
+    }
+    if previousCaps?.stop != capabilities.stop {
+      center.stopCommand.isEnabled = capabilities.stop
+    }
+    if previousCaps?.nextTrack != capabilities.nextTrack {
+      center.nextTrackCommand.isEnabled = capabilities.nextTrack
+    }
+    if previousCaps?.previousTrack != capabilities.previousTrack {
+      center.previousTrackCommand.isEnabled = capabilities.previousTrack
+    }
+    if previousCaps?.skipForward != capabilities.skipForward {
+      center.skipForwardCommand.isEnabled = capabilities.skipForward
+    }
+    if previousCaps?.skipBackward != capabilities.skipBackward {
+      center.skipBackwardCommand.isEnabled = capabilities.skipBackward
+    }
 
-    center.likeCommand.isEnabled = capabilities.like
-    center.likeCommand.isActive = capabilities.isLiked
-    center.likeCommand.localizedTitle = capabilities.isLiked ? "Unlike" : "Like"
-    center.likeCommand.localizedShortTitle = center.likeCommand.localizedTitle
+    if previousCaps?.like != capabilities.like {
+      center.likeCommand.isEnabled = capabilities.like
+    }
+    if previousCaps?.isLiked != capabilities.isLiked {
+      center.likeCommand.isActive = capabilities.isLiked
+      let title = capabilities.isLiked ? "Unlike" : "Like"
+      center.likeCommand.localizedTitle = title
+      center.likeCommand.localizedShortTitle = title
+    }
 
-    center.changePlaybackPositionCommand.isEnabled =
-      capabilities.changePlaybackPosition
-    center.changeRepeatModeCommand.isEnabled = capabilities.changeRepeatMode
-    center.changeRepeatModeCommand.currentRepeatType =
-      DarwinNowPlayingMapper.toMPRepeatType(playbackState.repeatMode)
-    center.changeShuffleModeCommand.isEnabled = capabilities.changeShuffleMode
-    center.changeShuffleModeCommand.currentShuffleType =
-      DarwinNowPlayingMapper.toMPShuffleType(
-        enabled: playbackState.shuffleEnabled
-      )
-    center.changePlaybackRateCommand.isEnabled = capabilities.changePlaybackRate
+    if previousCaps?.changePlaybackPosition != capabilities.changePlaybackPosition {
+      center.changePlaybackPositionCommand.isEnabled =
+        capabilities.changePlaybackPosition
+    }
+    if previousCaps?.changeRepeatMode != capabilities.changeRepeatMode {
+      center.changeRepeatModeCommand.isEnabled = capabilities.changeRepeatMode
+    }
+    if lastRepeatType != repeatType {
+      center.changeRepeatModeCommand.currentRepeatType = repeatType
+    }
+    if previousCaps?.changeShuffleMode != capabilities.changeShuffleMode {
+      center.changeShuffleModeCommand.isEnabled = capabilities.changeShuffleMode
+    }
+    if lastShuffleType != shuffleType {
+      center.changeShuffleModeCommand.currentShuffleType = shuffleType
+    }
+    if previousCaps?.changePlaybackRate != capabilities.changePlaybackRate {
+      center.changePlaybackRateCommand.isEnabled = capabilities.changePlaybackRate
+    }
+
+    lastCommandCapabilities = capabilities
+    lastRepeatType = repeatType
+    lastShuffleType = shuffleType
   }
 
   private func registerRemoteCommands() {
@@ -327,6 +378,9 @@ internal final class DarwinMediaSessionController: MediaSessionHostApi {
       command.isEnabled = false
     }
     commandTargets.removeAll()
+    lastCommandCapabilities = nil
+    lastRepeatType = nil
+    lastShuffleType = nil
   }
 
   private func bindSimpleAction(

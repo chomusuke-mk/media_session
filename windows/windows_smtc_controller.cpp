@@ -378,6 +378,8 @@ void WindowsSmtcController::DisposeSession() {
   current_artwork_key_.clear();
   current_state_ = SmtcStateInput{};
   current_capabilities_ = SmtcCapabilities{};
+  last_applied_capabilities_ = SmtcCapabilities{};
+  has_applied_capabilities_ = false;
   logger_.Info(kTag, []() { return "Disposed Windows SMTC resources"; });
 }
 
@@ -386,6 +388,8 @@ void WindowsSmtcController::EnsureSmtcInitialized() {
   if (disposed_ || !impl_ || impl_->initialized) {
     return;
   }
+  has_applied_capabilities_ = false;
+  last_applied_capabilities_ = SmtcCapabilities{};
 
   try {
     try {
@@ -560,18 +564,21 @@ void WindowsSmtcController::ApplyMetadataAndThumbnail() {
     music_props.Artist(
         item_subtitle_.has_value() ? Utf8ToWide(*item_subtitle_) : L"");
 
-    if (artwork_changed) {
-      updater.Thumbnail(nullptr);
-      if (impl_->active_memory_stream) {
-        impl_->active_memory_stream.Close();
-        impl_->active_memory_stream = nullptr;
-      }
+    if (!artwork_changed) {
+      updater.Update();
+      return;
+    }
+
+    updater.Thumbnail(nullptr);
+    if (impl_->active_memory_stream) {
+      impl_->active_memory_stream.Close();
+      impl_->active_memory_stream = nullptr;
     }
 
     const ResolvedArtworkSource source = ResolveArtworkSource(
         item_artwork_uri_, item_artwork_bytes_, flutter_assets_dir_);
 
-    if (artwork_changed && source.kind == ArtworkSourceKind::kRemoteUri) {
+    if (source.kind == ArtworkSourceKind::kRemoteUri) {
       winrt::Windows::Foundation::Uri uri(Utf8ToWide(source.path_or_uri));
       updater.Thumbnail(
           winrt::Windows::Storage::Streams::RandomAccessStreamReference::
@@ -582,7 +589,7 @@ void WindowsSmtcController::ApplyMetadataAndThumbnail() {
 
     updater.Update();
 
-    if (!artwork_changed || source.kind == ArtworkSourceKind::kNone) {
+    if (source.kind == ArtworkSourceKind::kNone) {
       return;
     }
 
@@ -711,13 +718,18 @@ void WindowsSmtcController::ApplyStateToSmtc() {
 
   try {
     auto smtc = impl_->smtc;
-    smtc.IsPlayEnabled(current_capabilities_.play);
-    smtc.IsPauseEnabled(current_capabilities_.pause);
-    smtc.IsStopEnabled(current_capabilities_.stop);
-    smtc.IsNextEnabled(current_capabilities_.next);
-    smtc.IsPreviousEnabled(current_capabilities_.previous);
-    smtc.IsFastForwardEnabled(current_capabilities_.fast_forward);
-    smtc.IsRewindEnabled(current_capabilities_.rewind);
+    if (!has_applied_capabilities_ ||
+        !(current_capabilities_ == last_applied_capabilities_)) {
+      smtc.IsPlayEnabled(current_capabilities_.play);
+      smtc.IsPauseEnabled(current_capabilities_.pause);
+      smtc.IsStopEnabled(current_capabilities_.stop);
+      smtc.IsNextEnabled(current_capabilities_.next);
+      smtc.IsPreviousEnabled(current_capabilities_.previous);
+      smtc.IsFastForwardEnabled(current_capabilities_.fast_forward);
+      smtc.IsRewindEnabled(current_capabilities_.rewind);
+      last_applied_capabilities_ = current_capabilities_;
+      has_applied_capabilities_ = true;
+    }
 
     smtc.PlaybackStatus(
         ToWinRtPlaybackStatus(MapPlaybackStatus(current_state_)));

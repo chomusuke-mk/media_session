@@ -60,6 +60,14 @@ internal final class DarwinArtworkLoader {
     return nil
   }
 
+  /// Returns a cached artwork object for `key` when already decoded in RAM.
+  ///
+  /// - Parameter key: Deterministic key from ``cacheKey(for:)``.
+  /// - Returns: Cached `MPMediaItemArtwork`, or `nil` on a cache miss.
+  func cachedArtwork(forKey key: String) -> MPMediaItemArtwork? {
+    return cache.object(forKey: key as NSString)
+  }
+
   /// Loads and downscales `MPMediaItemArtwork` for `item`, serving from memory
   /// cache when available.
   ///
@@ -243,10 +251,16 @@ internal final class DarwinArtworkLoader {
   private func fnv1a64Hex(_ data: Data) -> String {
     var hash: UInt64 = 0xcbf29ce484222325
     let prime: UInt64 = 0x100000001b3
-    for byte in data {
-      hash ^= UInt64(byte)
-      hash &*= prime
+    data.withUnsafeBytes { rawBuffer in
+      for byte in rawBuffer {
+        hash ^= UInt64(byte)
+        hash &*= prime
+      }
     }
-    return String(format: "%016llx", hash)
+    let hex = String(hash, radix: 16, uppercase: false)
+    if hex.count >= 16 {
+      return hex
+    }
+    return String(repeating: "0", count: 16 - hex.count) + hex
   }
 }

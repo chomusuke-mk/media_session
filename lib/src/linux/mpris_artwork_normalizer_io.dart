@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data' show ByteData, BytesBuilder, Endian, Uint32List;
 import 'dart:ui' as ui;
@@ -29,6 +30,10 @@ class MprisArtworkNormalizer {
   static const double _squareAspectTolerance = 1.02;
   static const int _maxMemoryEntries = 128;
   static const int _maxDiskEntries = 32;
+  static const int _isolateEncodePixelThreshold = 128 * 128;
+  static final RegExp _schemeRegex = RegExp(r'^([A-Za-z][A-Za-z0-9+.-]*):');
+  static final Expando<String> _artworkBytesDigestCache =
+      Expando<String>('mpris_art_fnv64');
 
   /// Optional test override replacing the default system temporary cache
   /// directory.
@@ -58,6 +63,14 @@ class MprisArtworkNormalizer {
   static String fnv64HexFromString(String input) =>
       fnv64HexFromBytes(utf8.encode(input));
 
+  static String _digestForArtworkBytes(MediaArtwork artwork, Uint8List bytes) {
+    final cached = _artworkBytesDigestCache[artwork];
+    if (cached != null) return cached;
+    final digest = fnv64HexFromBytes(bytes);
+    _artworkBytesDigestCache[artwork] = digest;
+    return digest;
+  }
+
   /// Builds a deterministic cache key for [artwork] scoped by whether square
   /// normalization ([normalizeSquare]) is requested.
   static String keyForArtwork(
@@ -67,7 +80,7 @@ class MprisArtworkNormalizer {
     final mode = normalizeSquare ? 'sq' : 'raw';
     final bytes = artwork.bytes;
     if (bytes != null) {
-      return '$mode:bytes:${fnv64HexFromBytes(bytes)}:${bytes.length}';
+      return '$mode:bytes:${_digestForArtworkBytes(artwork, bytes)}:${bytes.length}';
     }
     return '$mode:uri:${artwork.uri ?? ''}';
   }
@@ -80,9 +93,7 @@ class MprisArtworkNormalizer {
     final trimmed = rawUri.trim();
     if (trimmed.isEmpty) return null;
 
-    final schemeMatch = RegExp(r'^([A-Za-z][A-Za-z0-9+.-]*):').firstMatch(
-      trimmed,
-    );
+    final schemeMatch = _schemeRegex.firstMatch(trimmed);
     if (schemeMatch != null) {
       final scheme = schemeMatch.group(1)!.toLowerCase();
       // Guard single-letter Windows drive prefixes if malformed strings appear.
@@ -154,6 +165,7 @@ class MprisArtworkNormalizer {
         rawBytes,
         mimeType: artwork.mimeType,
         normalizeSquare: normalizeSquare,
+        precomputedHash: _digestForArtworkBytes(artwork, rawBytes),
       );
     }
 
@@ -285,11 +297,12 @@ class MprisArtworkNormalizer {
     Uint8List bytes, {
     required String? mimeType,
     required bool normalizeSquare,
+    String? precomputedHash,
   }) async {
     if (bytes.isEmpty) return null;
 
     final cacheDir = _resolveCacheDir();
-    final hash = fnv64HexFromBytes(bytes);
+    final hash = precomputedHash ?? fnv64HexFromBytes(bytes);
 
     if (normalizeSquare) {
       final targetPath =
@@ -519,12 +532,15 @@ class MprisArtworkNormalizer {
         byteData.offsetInBytes,
         byteData.lengthInBytes,
       );
-      final croppedRgba = cropCenterSquareRgba(
-        srcRgba,
-        srcWidth: decW,
-        srcHeight: decH,
-      );
-      return encodeRgbaToPng(croppedRgba, cropSide, cropSide);
+      if (decW * decH >= _isolateEncodePixelThreshold) {
+        return await _encodeCroppedSquarePngOffIsolate(
+          srcRgba,
+          decW,
+          decH,
+          cropSide,
+        );
+      }
+      return _cropAndEncodeSquarePng(srcRgba, decW, decH, cropSide);
     } catch (e) {
       MediaSessionLogger.debug(
         'Failed normalizing MPRIS artwork bytes: $e',
@@ -537,6 +553,31 @@ class MprisArtworkNormalizer {
       descriptor?.dispose();
       buffer?.dispose();
     }
+  }
+
+  static Future<Uint8List> _encodeCroppedSquarePngOffIsolate(
+    Uint8List srcRgba,
+    int decW,
+    int decH,
+    int cropSide,
+  ) {
+    return Isolate.run(
+      () => _cropAndEncodeSquarePng(srcRgba, decW, decH, cropSide),
+    );
+  }
+
+  static Uint8List _cropAndEncodeSquarePng(
+    Uint8List srcRgba,
+    int decW,
+    int decH,
+    int cropSide,
+  ) {
+    final croppedRgba = cropCenterSquareRgba(
+      srcRgba,
+      srcWidth: decW,
+      srcHeight: decH,
+    );
+    return encodeRgbaToPng(croppedRgba, cropSide, cropSide);
   }
 
   /// Extracts a centered `side x side` square from unassociated RGBA pixels of

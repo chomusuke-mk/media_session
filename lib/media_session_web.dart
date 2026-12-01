@@ -80,6 +80,9 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
   static const int _maxNormalizedSquarePx = 512;
   static const double _squareAspectTolerance = 1.02;
 
+  bool? _cachedSupported;
+  bool? _cachedCrossOriginIsolated;
+
   web.MediaSession? get _session {
     if (!isSupported) return null;
     return web.window.navigator.mediaSession;
@@ -87,23 +90,34 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
 
   @override
   bool get isSupported {
+    final cached = _cachedSupported;
+    if (cached != null) return cached;
     try {
       final navigator = web.window.navigator;
       if (!navigator.hasProperty('mediaSession'.toJS).toDart) {
+        _cachedSupported = false;
         return false;
       }
       final raw = navigator.getProperty<JSAny?>('mediaSession'.toJS);
-      return raw != null && !raw.isUndefinedOrNull;
+      final supported = raw != null && !raw.isUndefinedOrNull;
+      _cachedSupported = supported;
+      return supported;
     } catch (_) {
+      _cachedSupported = false;
       return false;
     }
   }
 
   @override
   bool get isCrossOriginIsolated {
+    final cached = _cachedCrossOriginIsolated;
+    if (cached != null) return cached;
     try {
-      return web.window.crossOriginIsolated;
+      final isolated = web.window.crossOriginIsolated;
+      _cachedCrossOriginIsolated = isolated;
+      return isolated;
     } catch (_) {
+      _cachedCrossOriginIsolated = false;
       return false;
     }
   }

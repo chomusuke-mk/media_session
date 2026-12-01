@@ -42,6 +42,7 @@ internal object MediaSessionRegistry {
     private var serviceStartRequested = false
     private var focusCoordinator: AudioFocusCoordinator? = null
     private var artworkJob: Job? = null
+    private var lastButtonSpecs: List<Media3CommandButtonFactory.ButtonSlotSpec>? = null
 
     private var config = WireSessionConfig(
         androidNotificationChannelId = "dev.chomusuke.media_session.playback",
@@ -170,13 +171,27 @@ internal object MediaSessionRegistry {
             return
         }
 
-        activePlayer.updateItem(item, null)
         val hasArtwork = !item.artworkUri.isNullOrBlank() ||
             (item.artworkBytes != null && item.artworkBytes.isNotEmpty())
         val ctx = appContext
-        if (!hasArtwork || ctx == null) return
+        if (!hasArtwork || ctx == null) {
+            activePlayer.updateItem(item, null)
+            return
+        }
 
         val maxPx = config.androidAutoResizeArtworkPx.toInt().coerceAtLeast(64)
+        val cachedArtwork = ArtworkLoader.getCachedArtworkBytes(
+            artworkUri = item.artworkUri,
+            artworkBytes = item.artworkBytes,
+            maxSizePx = maxPx,
+        )
+        if (cachedArtwork != null) {
+            scaledArtworkBytes = cachedArtwork
+            activePlayer.updateItem(item, cachedArtwork)
+            return
+        }
+
+        activePlayer.updateItem(item, null)
         artworkJob = mainScope.launch {
             val scaled = withContext(Dispatchers.IO) {
                 ArtworkLoader.loadScaledArtworkBytes(
@@ -200,10 +215,17 @@ internal object MediaSessionRegistry {
      */
     fun updatePlaybackState(newState: WirePlaybackState) {
         playbackState = newState
+        val activeService = service
+        if (activeService != null) {
+            val nextSpecs = Media3CommandButtonFactory.planButtonSpecs(newState)
+            if (nextSpecs != lastButtonSpecs) {
+                lastButtonSpecs = nextSpecs
+                activeService.updateMediaButtonPreferences(
+                    Media3CommandButtonFactory.buildCommandButtonsFromSpecs(nextSpecs),
+                )
+            }
+        }
         ensurePlayer().updatePlaybackState(newState)
-        service?.updateMediaButtonPreferences(
-            Media3CommandButtonFactory.buildCommandButtons(newState),
-        )
 
         val shouldRunForeground = newState.playing ||
             (newState.processingState != WireProcessingState.IDLE &&
@@ -243,6 +265,7 @@ internal object MediaSessionRegistry {
         focusCoordinator?.release()
         focusCoordinator = null
         ArtworkLoader.clearMemoryCache()
+        lastButtonSpecs = null
         currentItem = null
         scaledArtworkBytes = null
         playbackState = idlePlaybackState
@@ -303,8 +326,10 @@ internal object MediaSessionRegistry {
             serviceInstance.stopSelfSafely()
             return
         }
+        val buttonSpecs = Media3CommandButtonFactory.planButtonSpecs(playbackState)
+        lastButtonSpecs = buttonSpecs
         serviceInstance.updateMediaButtonPreferences(
-            Media3CommandButtonFactory.buildCommandButtons(playbackState),
+            Media3CommandButtonFactory.buildCommandButtonsFromSpecs(buttonSpecs),
         )
         serviceInstance.triggerNotificationUpdate()
     }
@@ -318,6 +343,7 @@ internal object MediaSessionRegistry {
         if (service === serviceInstance) {
             service = null
             serviceStartRequested = false
+            lastButtonSpecs = null
         }
     }
 

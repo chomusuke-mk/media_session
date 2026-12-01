@@ -137,7 +137,11 @@ class MediaSessionPlaybackService : MediaSessionService() {
      * @param buttons Ordered list of [CommandButton] instances.
      */
     internal fun updateMediaButtonPreferences(buttons: List<CommandButton>) {
-        mediaSession?.setMediaButtonPreferences(buttons)
+        val session = mediaSession ?: return
+        session.setMediaButtonPreferences(buttons)
+        session.mediaNotificationControllerInfo?.let { notifController ->
+            session.setMediaButtonPreferences(notifController, buttons)
+        }
     }
 
     /** Stops foreground promotion and terminates this service cleanly. */
@@ -233,6 +237,7 @@ class MediaSessionPlaybackService : MediaSessionService() {
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(sessionCommands)
+                .setMediaButtonPreferences(session.mediaButtonPreferences)
                 .build()
         }
 

@@ -122,6 +122,8 @@ class WindowsSmtcController
 
   SmtcStateInput current_state_;
   SmtcCapabilities current_capabilities_;
+  SmtcCapabilities last_applied_capabilities_;
+  bool has_applied_capabilities_ = false;
 };
 
 }  // namespace media_session

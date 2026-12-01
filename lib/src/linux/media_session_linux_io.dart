@@ -323,18 +323,20 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
     bool isSeek = false,
     ResolvedNotificationActions? resolvedActions,
   }) async {
-    final previousTrackPath = _currentItem == null
-        ? MprisPathSanitizer.noTrackPath
-        : MprisPathSanitizer.trackObjectPath(_currentItem!.id);
     _playbackState = state;
     if (isSeek) {
       _pendingSeekedMicros = state.position.inMicroseconds;
     }
-    MediaSessionLogger.verbose(
-      'Queued Linux playback update (playing=${state.playing}, '
-      'track=${previousTrackPath.value}, isSeek=$isSeek)',
-      tag: 'mpris',
-    );
+    if (MediaSessionLogger.isEnabled(MediaSessionLogLevel.verbose)) {
+      final previousTrackPath = _currentItem == null
+          ? MprisPathSanitizer.noTrackPath
+          : MprisPathSanitizer.trackObjectPath(_currentItem!.id);
+      MediaSessionLogger.verbose(
+        'Queued Linux playback update (playing=${state.playing}, '
+        'track=${previousTrackPath.value}, isSeek=$isSeek)',
+        tag: 'mpris',
+      );
+    }
     _scheduleSync(isMetadataChange: false);
   }
 
@@ -825,10 +827,12 @@ class MediaSessionLinux extends MediaSessionPlatform implements MprisStateHost {
                 'Metadata': metadata,
               }
             : changedProperties;
-        MediaSessionLogger.verbose(
-          'Emitting MPRIS PropertiesChanged keys=${payload.keys.toList()}',
-          tag: 'mpris',
-        );
+        if (MediaSessionLogger.isEnabled(MediaSessionLogLevel.verbose)) {
+          MediaSessionLogger.verbose(
+            'Emitting MPRIS PropertiesChanged keys=${payload.keys.toList()}',
+            tag: 'mpris',
+          );
+        }
         if (_client != null && _registeredBusName != null) {
           await obj.emitPropertiesChanged(
             MprisDbusObject.playerInterface,

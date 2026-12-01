@@ -145,17 +145,21 @@ class MediaSession<T> {
     _currentItem = item;
 
     if (previous == null && item == null) {
-      MediaSessionLogger.verbose(
-        'Skipping redundant null updateItem().',
-        tag: 'session',
-      );
+      if (MediaSessionLogger.isEnabled(MediaSessionLogLevel.verbose)) {
+        MediaSessionLogger.verbose(
+          'Skipping redundant null updateItem().',
+          tag: 'session',
+        );
+      }
       return;
     }
     if (item != null && previous != null && item.hasSamePlatformPayload(previous)) {
-      MediaSessionLogger.verbose(
-        'Item payload unchanged for "${item.id}"; updated Dart domain object only.',
-        tag: 'session',
-      );
+      if (MediaSessionLogger.isEnabled(MediaSessionLogLevel.verbose)) {
+        MediaSessionLogger.verbose(
+          'Item payload unchanged for "${item.id}"; updated Dart domain object only.',
+          tag: 'session',
+        );
+      }
       return;
     }
 
@@ -224,29 +228,39 @@ class MediaSession<T> {
             implemented.contains(MediaAction.skipToPrevious));
 
     final Set<MediaAction> effectiveEnabled;
-    if (!hasExplicitActions && implemented == null) {
+    if (_hasDispatchedState &&
+        identical(state.enabledActions, _playbackState.enabledActions) &&
+        effectiveCanGoNext == _playbackState.canGoNext &&
+        effectiveCanGoPrevious == _playbackState.canGoPrevious &&
+        effectiveIsLive == _playbackState.isLive) {
+      effectiveEnabled = _playbackState.enabledActions;
+    } else if (!hasExplicitActions && implemented == null) {
       effectiveEnabled = state.enabledActions;
     } else {
-      final baseEnabled = hasExplicitActions
-          ? (implemented == null
-              ? state.enabledActions
-              : state.enabledActions.intersection(implemented))
-          : implemented!;
-      effectiveEnabled = baseEnabled.where((action) {
+      final candidateSource =
+          hasExplicitActions ? state.enabledActions : implemented!;
+      final filtered = <MediaAction>{};
+      for (final action in candidateSource) {
+        if (hasExplicitActions &&
+            implemented != null &&
+            !implemented.contains(action)) {
+          continue;
+        }
         if (action == MediaAction.skipToNext && !effectiveCanGoNext) {
-          return false;
+          continue;
         }
         if (action == MediaAction.skipToPrevious && !effectiveCanGoPrevious) {
-          return false;
+          continue;
         }
         if (effectiveIsLive &&
             (action == MediaAction.seek ||
                 action == MediaAction.seekForward ||
                 action == MediaAction.seekBackward)) {
-          return false;
+          continue;
         }
-        return true;
-      }).toSet();
+        filtered.add(action);
+      }
+      effectiveEnabled = filtered;
     }
 
     final normalizedState = state.copyWith(
@@ -271,10 +285,12 @@ class MediaSession<T> {
               .abs();
       if (driftMs < _driftResyncThresholdMs) {
         _playbackState = normalizedState;
-        MediaSessionLogger.verbose(
-          'Skipped redundant state update (drift ${driftMs}ms < ${_driftResyncThresholdMs}ms).',
-          tag: 'session',
-        );
+        if (MediaSessionLogger.isEnabled(MediaSessionLogLevel.verbose)) {
+          MediaSessionLogger.verbose(
+            'Skipped redundant state update (drift ${driftMs}ms < ${_driftResyncThresholdMs}ms).',
+            tag: 'session',
+          );
+        }
         return;
       }
       emitAsSeek = true;

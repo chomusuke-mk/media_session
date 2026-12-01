@@ -57,6 +57,7 @@ class MediaArtwork {
         // Avoid UnmodifiableUint8ListView on Web so bytes remain a native
         // JS Uint8Array compatible with dart:js_interop and Image.memory.
         bytes: kIsWeb ? copied : copied.asUnmodifiableView(),
+        bytesSampledHash: _hashBytesSampled(copied),
         mimeType: normalizedMimeType,
       );
     }
@@ -71,14 +72,17 @@ class MediaArtwork {
   const MediaArtwork._({
     this.uri,
     Uint8List? bytes,
+    int? bytesSampledHash,
     this.mimeType,
-  }) : _bytes = bytes;
+  })  : _bytes = bytes,
+        _bytesSampledHash = bytesSampledHash;
 
   /// URI or local file path pointing to the artwork, or `null` when backed by
   /// in-memory [bytes].
   final String? uri;
 
   final Uint8List? _bytes;
+  final int? _bytesSampledHash;
 
   /// Defensively copied encoded artwork bytes (for example PNG, JPEG, or WebP),
   /// or `null` when backed by [uri].
@@ -143,17 +147,26 @@ class MediaArtwork {
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    return other is MediaArtwork &&
-        other.uri == uri &&
-        other.mimeType == mimeType &&
-        listEquals(other._bytes, _bytes);
+    if (other is! MediaArtwork ||
+        other.uri != uri ||
+        other.mimeType != mimeType) {
+      return false;
+    }
+    final a = _bytes;
+    final b = other._bytes;
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    if (a.length != b.length || other._bytesSampledHash != _bytesSampledHash) {
+      return false;
+    }
+    return listEquals(b, a);
   }
 
   @override
   int get hashCode => Object.hash(
         uri,
         mimeType,
-        _bytes == null ? null : _hashBytesSampled(_bytes),
+        _bytesSampledHash,
       );
 
   @override

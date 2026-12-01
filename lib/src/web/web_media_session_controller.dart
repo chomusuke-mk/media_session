@@ -396,10 +396,12 @@ class WebMediaSessionController {
     _syncPositionState();
     _syncActionHandlers();
 
-    MediaSessionLogger.verbose(
-      'Web state synced (state=$webState, isSeek=$isSeek)',
-      tag: 'web',
-    );
+    if (MediaSessionLogger.isEnabled(MediaSessionLogLevel.verbose)) {
+      MediaSessionLogger.verbose(
+        'Web state synced (state=$webState, isSeek=$isSeek)',
+        tag: 'web',
+      );
+    }
   }
 
   /// Acknowledges audio focus requests (the browser manages tab audio focus).
@@ -544,6 +546,10 @@ class WebMediaSessionController {
   void _syncActionHandlers() {
     if (!_bridge.isSupported) return;
     final desired = _computeDesiredActions();
+    if (desired.length == _registeredActions.length &&
+        _registeredActions.containsAll(desired)) {
+      return;
+    }
 
     final toRemove =
         _registeredActions.difference(desired).toList(growable: false);
