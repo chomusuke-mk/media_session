@@ -100,6 +100,9 @@ class MediaSessionConfig {
   /// rectangular artwork into square boxes) and preserves the original aspect
   /// ratio on Windows, macOS, Android, and iOS browsers. Set `true` to force
   /// 1:1 cropping on all browsers, or `false` to disable cropping everywhere.
+  /// Undersized images (`< 128px` on the shortest side) are also upscaled to
+  /// at least `128px` so Chromium's in-browser Global Media Controls accepts
+  /// them.
   final bool? webNormalizeArtworkSquare;
 
   /// Audio focus and route-change behavior configuration.

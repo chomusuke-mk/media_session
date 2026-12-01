@@ -77,7 +77,9 @@ class MediaSessionWeb extends MediaSessionPlatform {
 }
 
 final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
+  static const int _minBrowserArtworkPx = 128;
   static const int _maxNormalizedSquarePx = 512;
+  static const int _maxUpscaledDimensionPx = 2048;
   static const double _squareAspectTolerance = 1.02;
 
   bool? _cachedSupported;
@@ -301,7 +303,7 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
     final blob = (cleanMime != null && cleanMime.isNotEmpty)
         ? web.Blob(parts, web.BlobPropertyBag(type: cleanMime))
         : web.Blob(parts);
-    return _normalizeBlobToSquare(
+    return _prepareArtworkBlob(
       blob,
       fallbackMimeType: cleanMime,
       normalizeSquare: normalizeSquare,
@@ -325,7 +327,7 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
       if (!response.ok) return null;
       final blob = await response.blob().toDart;
       if (blob.size <= 0) return null;
-      return await _normalizeBlobToSquare(
+      return await _prepareArtworkBlob(
         blob,
         normalizeSquare: normalizeSquare,
       );
@@ -338,20 +340,13 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
     }
   }
 
-  Future<WebFetchedArtworkBlob> _normalizeBlobToSquare(
+  Future<WebFetchedArtworkBlob> _prepareArtworkBlob(
     web.Blob blob, {
     String? fallbackMimeType,
     required bool normalizeSquare,
   }) async {
     final rawType = blob.type.trim();
     final effectiveMime = rawType.isNotEmpty ? rawType : fallbackMimeType;
-    if (!normalizeSquare) {
-      return (
-        blobUrl: web.URL.createObjectURL(blob),
-        mimeType: effectiveMime,
-        sizes: null,
-      );
-    }
 
     web.ImageBitmap? bitmap;
     try {
@@ -368,8 +363,34 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
 
       final minSide = math.min(width, height);
       final maxSide = math.max(width, height);
-      if (maxSide <= _maxNormalizedSquarePx &&
-          (maxSide / minSide) <= _squareAspectTolerance) {
+
+      if (normalizeSquare) {
+        if (minSide >= _minBrowserArtworkPx &&
+            maxSide <= _maxNormalizedSquarePx &&
+            (maxSide / minSide) <= _squareAspectTolerance) {
+          return (
+            blobUrl: web.URL.createObjectURL(blob),
+            mimeType: effectiveMime,
+            sizes: '${width}x$height',
+          );
+        }
+
+        final targetSide =
+            minSide.clamp(_minBrowserArtworkPx, _maxNormalizedSquarePx);
+        return await _renderScaledCanvasBlob(
+          bitmap,
+          fallbackBlob: blob,
+          effectiveMime: effectiveMime,
+          sx: (width - minSide) / 2.0,
+          sy: (height - minSide) / 2.0,
+          sw: minSide,
+          sh: minSide,
+          outWidth: targetSide,
+          outHeight: targetSide,
+        );
+      }
+
+      if (minSide >= _minBrowserArtworkPx) {
         return (
           blobUrl: web.URL.createObjectURL(blob),
           mimeType: effectiveMime,
@@ -377,52 +398,38 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
         );
       }
 
-      final targetSide = math.min(minSide, _maxNormalizedSquarePx);
-      final sx = (width - minSide) / 2.0;
-      final sy = (height - minSide) / 2.0;
-      final canvas = web.HTMLCanvasElement()
-        ..width = targetSide
-        ..height = targetSide;
-      final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
-      if (ctx == null) {
-        return (
-          blobUrl: web.URL.createObjectURL(blob),
-          mimeType: effectiveMime,
-          sizes: null,
+      final scale = _minBrowserArtworkPx / minSide;
+      final scaledWidth = math.max(_minBrowserArtworkPx, (width * scale).round());
+      final scaledHeight =
+          math.max(_minBrowserArtworkPx, (height * scale).round());
+      if (math.max(scaledWidth, scaledHeight) > _maxUpscaledDimensionPx) {
+        return await _renderScaledCanvasBlob(
+          bitmap,
+          fallbackBlob: blob,
+          effectiveMime: effectiveMime,
+          sx: (width - minSide) / 2.0,
+          sy: (height - minSide) / 2.0,
+          sw: minSide,
+          sh: minSide,
+          outWidth: _minBrowserArtworkPx,
+          outHeight: _minBrowserArtworkPx,
         );
       }
-      ctx.drawImage(
-        bitmap,
-        sx,
-        sy,
-        minSide,
-        minSide,
-        0,
-        0,
-        targetSide,
-        targetSide,
-      );
 
-      final outMime = (effectiveMime?.toLowerCase() == 'image/jpeg')
-          ? 'image/jpeg'
-          : 'image/png';
-      final croppedBlob = await _canvasToBlob(canvas, outMime);
-      if (croppedBlob == null || croppedBlob.size <= 0) {
-        return (
-          blobUrl: web.URL.createObjectURL(blob),
-          mimeType: effectiveMime,
-          sizes: null,
-        );
-      }
-      final croppedType = croppedBlob.type.trim();
-      return (
-        blobUrl: web.URL.createObjectURL(croppedBlob),
-        mimeType: croppedType.isNotEmpty ? croppedType : outMime,
-        sizes: '${targetSide}x$targetSide',
+      return await _renderScaledCanvasBlob(
+        bitmap,
+        fallbackBlob: blob,
+        effectiveMime: effectiveMime,
+        sx: 0.0,
+        sy: 0.0,
+        sw: width,
+        sh: height,
+        outWidth: scaledWidth,
+        outHeight: scaledHeight,
       );
     } catch (e) {
       MediaSessionLogger.debug(
-        'Skipping square normalization on Web: $e',
+        'Skipping artwork normalization on Web: $e',
         tag: 'web',
       );
       return (
@@ -435,6 +442,60 @@ final class _BrowserMediaSessionBridge implements WebMediaSessionBridge {
         bitmap?.close();
       } catch (_) {}
     }
+  }
+
+  Future<WebFetchedArtworkBlob> _renderScaledCanvasBlob(
+    web.ImageBitmap bitmap, {
+    required web.Blob fallbackBlob,
+    required String? effectiveMime,
+    required double sx,
+    required double sy,
+    required num sw,
+    required num sh,
+    required int outWidth,
+    required int outHeight,
+  }) async {
+    final canvas = web.HTMLCanvasElement()
+      ..width = outWidth
+      ..height = outHeight;
+    final ctx = canvas.getContext('2d') as web.CanvasRenderingContext2D?;
+    if (ctx == null) {
+      return (
+        blobUrl: web.URL.createObjectURL(fallbackBlob),
+        mimeType: effectiveMime,
+        sizes: null,
+      );
+    }
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(
+      bitmap,
+      sx,
+      sy,
+      sw,
+      sh,
+      0,
+      0,
+      outWidth,
+      outHeight,
+    );
+
+    final outMime = (effectiveMime?.toLowerCase() == 'image/jpeg')
+        ? 'image/jpeg'
+        : 'image/png';
+    final encodedBlob = await _canvasToBlob(canvas, outMime);
+    if (encodedBlob == null || encodedBlob.size <= 0) {
+      return (
+        blobUrl: web.URL.createObjectURL(fallbackBlob),
+        mimeType: effectiveMime,
+        sizes: null,
+      );
+    }
+    final encodedType = encodedBlob.type.trim();
+    return (
+      blobUrl: web.URL.createObjectURL(encodedBlob),
+      mimeType: encodedType.isNotEmpty ? encodedType : outMime,
+      sizes: '${outWidth}x$outHeight',
+    );
   }
 
   static Future<web.Blob?> _canvasToBlob(

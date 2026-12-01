@@ -287,7 +287,7 @@ class WebMediaSessionController {
           (lowerResolved.startsWith('http://') ||
               lowerResolved.startsWith('https://'));
 
-      if (resolved != null && isDataUri && _normalizeArtworkSquare) {
+      if (resolved != null && isDataUri) {
         if (_lastBlobArtwork == artwork && _activeBlobUrl != null) {
           artworkSrc = _activeBlobUrl;
           artworkMimeType = _activeBlobMimeType ?? artwork.mimeType;
@@ -297,11 +297,11 @@ class WebMediaSessionController {
           try {
             prepared = await _bridge.fetchArtworkBlobUrl(
               resolved,
-              normalizeSquare: true,
+              normalizeSquare: _normalizeArtworkSquare,
             );
           } catch (e) {
             MediaSessionLogger.debug(
-              'Failed normalizing data URI artwork on Web: $e',
+              'Failed preparing data URI artwork on Web: $e',
               tag: 'web',
             );
           }

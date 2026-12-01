@@ -719,7 +719,8 @@ void main() {
       expect(linuxAutoBridge.lastArtworkSrc, 'blob:fetched/1');
       expect(linuxAutoBridge.lastArtworkSizes, '400x400');
 
-      // Windows/macOS/Android auto mode (autoNormalize: false): preserves aspect ratio.
+      // Windows/macOS/Android auto mode (autoNormalize: false): preserves aspect ratio
+      // while routing data: URIs through blob preparation for Chromium size enforcement.
       final windowsAutoBridge = _FakeWebBridge(autoNormalize: false);
       final windowsController = WebMediaSessionController(
         bridge: windowsAutoBridge,
@@ -737,9 +738,35 @@ void main() {
           artwork: MediaArtwork('data:image/png;base64,AAAA'),
         ),
       );
-      expect(windowsAutoBridge.fetchedUrls, isEmpty);
-      expect(windowsAutoBridge.lastArtworkSrc, 'data:image/png;base64,AAAA');
+      expect(
+        windowsAutoBridge.fetchedUrls,
+        <String>['data:image/png;base64,AAAA'],
+      );
+      expect(windowsAutoBridge.lastNormalizeSquare, isFalse);
+      expect(windowsAutoBridge.lastArtworkSrc, 'blob:fetched/1');
       expect(windowsAutoBridge.lastArtworkSizes, isNull);
+
+      final fallbackBridge = _FakeWebBridge(
+        autoNormalize: false,
+        onFetchArtworkBlobUrl: (_, __) async => null,
+      );
+      final fallbackController = WebMediaSessionController(
+        bridge: fallbackBridge,
+        clock: () => clockNow,
+      );
+      await fallbackController.initialize(
+        config: const MediaSessionConfig(),
+        callbacks: buildCallbacks(),
+      );
+      await fallbackController.updateItem(
+        MediaItem<Object?>(
+          id: 'data-fallback',
+          title: 'Horizon Data Fallback',
+          artwork: MediaArtwork('data:image/png;base64,AAAA'),
+        ),
+      );
+      expect(fallbackBridge.lastArtworkSrc, 'data:image/png;base64,AAAA');
+      await fallbackController.dispose();
 
       await windowsController.updateItem(
         MediaItem<Object?>(

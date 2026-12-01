@@ -190,13 +190,13 @@ void main() {
   });
 
   test(
-      'MediaSessionWeb crops 192x108 bytes & data URI to 108x108 when enabled and preserves 192x108 when disabled',
+      'MediaSessionWeb normalizes 192x108 to >=128px (128x128 when square-cropped, 228x128 when preserving aspect ratio)',
       () async {
     final rectPng = _buildTestPng(192, 108);
     final rectDataUri = 'data:image/png;base64,${base64Encode(rectPng)}';
     final platform = MediaSessionWeb();
 
-    // Explicit square normalization: raw bytes 192x108 -> 108x108.
+    // Explicit square normalization: raw bytes 192x108 -> upscaled to 128x128 floor.
     await platform.initialize(
       config: const MediaSessionConfig(webNormalizeArtworkSquare: true),
       callbacks: _noopCallbacks(),
@@ -213,10 +213,10 @@ void main() {
     expect(metaBytes, isNotNull);
     final artBytes = metaBytes!.artwork.toDart;
     expect(artBytes, hasLength(1));
-    expect(artBytes.first.sizes, '108x108');
-    expect(await _decodeImageDimensions(artBytes.first.src), (108, 108));
+    expect(artBytes.first.sizes, '128x128');
+    expect(await _decodeImageDimensions(artBytes.first.src), (128, 128));
 
-    // Explicit square normalization: data: URI 192x108 -> 108x108.
+    // Explicit square normalization: data: URI 192x108 -> upscaled to 128x128 floor.
     await platform.updateItem(
       MediaItem<Object?>(
         id: 'rect-data',
@@ -228,10 +228,10 @@ void main() {
     expect(metaData, isNotNull);
     final artData = metaData!.artwork.toDart;
     expect(artData, hasLength(1));
-    expect(artData.first.sizes, '108x108');
-    expect(await _decodeImageDimensions(artData.first.src), (108, 108));
+    expect(artData.first.sizes, '128x128');
+    expect(await _decodeImageDimensions(artData.first.src), (128, 128));
 
-    // Linux auto-detection (webNormalizeArtworkSquare: null) also crops to 1:1.
+    // Linux auto-detection (webNormalizeArtworkSquare: null) also crops to 1:1 with 128px floor.
     if (defaultTargetPlatform == TargetPlatform.linux) {
       await platform.initialize(
         config: const MediaSessionConfig(),
@@ -247,27 +247,99 @@ void main() {
       final metaAuto = web.window.navigator.mediaSession.metadata;
       expect(metaAuto, isNotNull);
       final artAuto = metaAuto!.artwork.toDart;
-      expect(artAuto.first.sizes, '108x108');
-      expect(await _decodeImageDimensions(artAuto.first.src), (108, 108));
+      expect(artAuto.first.sizes, '128x128');
+      expect(await _decodeImageDimensions(artAuto.first.src), (128, 128));
     }
 
-    // Disabled normalization preserves original 192x108 dimensions.
+    // Disabled square cropping preserves 16:9 aspect ratio while upscaling <128px height to 228x128.
     await platform.initialize(
       config: const MediaSessionConfig(webNormalizeArtworkSquare: false),
       callbacks: _noopCallbacks(),
     );
     await platform.updateItem(
       MediaItem<Object?>(
-        id: 'rect-unscaled',
-        title: 'Widescreen Original',
+        id: 'rect-unscaled-bytes',
+        title: 'Widescreen Aspect Preserved Bytes',
         artwork: MediaArtwork(rectPng, mimeType: 'image/png'),
       ),
     );
-    final metaRaw = web.window.navigator.mediaSession.metadata;
-    expect(metaRaw, isNotNull);
-    final artRaw = metaRaw!.artwork.toDart;
-    expect(artRaw, hasLength(1));
-    expect(await _decodeImageDimensions(artRaw.first.src), (192, 108));
+    final metaRawBytes = web.window.navigator.mediaSession.metadata;
+    expect(metaRawBytes, isNotNull);
+    final artRawBytes = metaRawBytes!.artwork.toDart;
+    expect(artRawBytes, hasLength(1));
+    expect(artRawBytes.first.sizes, '228x128');
+    expect(await _decodeImageDimensions(artRawBytes.first.src), (228, 128));
+
+    await platform.updateItem(
+      MediaItem<Object?>(
+        id: 'rect-unscaled-data',
+        title: 'Widescreen Aspect Preserved Data URI',
+        artwork: MediaArtwork(rectDataUri),
+      ),
+    );
+    final metaRawData = web.window.navigator.mediaSession.metadata;
+    expect(metaRawData, isNotNull);
+    final artRawData = metaRawData!.artwork.toDart;
+    expect(artRawData, hasLength(1));
+    expect(artRawData.first.sizes, '228x128');
+    expect(await _decodeImageDimensions(artRawData.first.src), (228, 128));
+
+    await platform.dispose();
+  });
+
+  test(
+      'MediaSessionWeb keeps >=128px images untouched when square-crop is off and upscales small squares to 128x128',
+      () async {
+    final mediumRect = _buildTestPng(256, 144);
+    final smallSquare = _buildTestPng(64, 64);
+    final platform = MediaSessionWeb();
+
+    // >=128px shortest side stays untouched when square-crop is off.
+    await platform.initialize(
+      config: const MediaSessionConfig(webNormalizeArtworkSquare: false),
+      callbacks: _noopCallbacks(),
+    );
+    await platform.updateItem(
+      MediaItem<Object?>(
+        id: 'rect-256x144-raw',
+        title: 'Medium Wide',
+        artwork: MediaArtwork(mediumRect, mimeType: 'image/png'),
+      ),
+    );
+    final rawMeta = web.window.navigator.mediaSession.metadata!;
+    final rawArt = rawMeta.artwork.toDart.first;
+    expect(rawArt.sizes, '256x144');
+    expect(await _decodeImageDimensions(rawArt.src), (256, 144));
+
+    // >=128px shortest side center-crops cleanly when square-crop is enabled.
+    await platform.initialize(
+      config: const MediaSessionConfig(webNormalizeArtworkSquare: true),
+      callbacks: _noopCallbacks(),
+    );
+    await platform.updateItem(
+      MediaItem<Object?>(
+        id: 'rect-256x144-crop',
+        title: 'Medium Crop',
+        artwork: MediaArtwork(mediumRect, mimeType: 'image/png'),
+      ),
+    );
+    final cropMeta = web.window.navigator.mediaSession.metadata!;
+    final cropArt = cropMeta.artwork.toDart.first;
+    expect(cropArt.sizes, '144x144');
+    expect(await _decodeImageDimensions(cropArt.src), (144, 144));
+
+    // Undersized 64x64 square upscales to 128x128.
+    await platform.updateItem(
+      MediaItem<Object?>(
+        id: 'square-64x64',
+        title: 'Small Square',
+        artwork: MediaArtwork(smallSquare, mimeType: 'image/png'),
+      ),
+    );
+    final smallMeta = web.window.navigator.mediaSession.metadata!;
+    final smallArt = smallMeta.artwork.toDart.first;
+    expect(smallArt.sizes, '128x128');
+    expect(await _decodeImageDimensions(smallArt.src), (128, 128));
 
     await platform.dispose();
   });
