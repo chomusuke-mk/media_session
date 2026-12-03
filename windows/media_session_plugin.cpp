@@ -10,19 +10,17 @@
 #include <windows.h>
 #endif
 
-#include <deque>
+#include <cstdint>
 #include <functional>
-#include <mutex>
 #include <string>
 
 #include "windows_smtc_controller.h"
+#include "windows_ui_task_queue.h"
 
 namespace media_session {
 namespace {
 
 #ifdef _WIN32
-constexpr UINT kDrainUiTasksMessage = WM_APP + 0x517;
-
 std::string ResolveFlutterAssetsDirectory() {
   wchar_t module_path[MAX_PATH] = {};
   const DWORD length =
@@ -50,6 +48,31 @@ std::string ResolveFlutterAssetsDirectory() {
       utf8.data(), needed, nullptr, nullptr);
   return utf8;
 }
+
+std::uintptr_t ResolveTopLevelHwnd(
+    flutter::PluginRegistrarWindows* registrar) {
+  if (registrar == nullptr) {
+    return 0;
+  }
+  auto* view = registrar->GetView();
+  if (view == nullptr) {
+    return 0;
+  }
+  HWND view_hwnd = view->GetNativeWindow();
+  if (view_hwnd == nullptr || !::IsWindow(view_hwnd)) {
+    return 0;
+  }
+  HWND root_hwnd = ::GetAncestor(view_hwnd, GA_ROOT);
+  HWND candidate = root_hwnd != nullptr ? root_hwnd : view_hwnd;
+  if (candidate == nullptr || !::IsWindow(candidate)) {
+    return 0;
+  }
+  const LONG_PTR style = ::GetWindowLongPtrW(candidate, GWL_STYLE);
+  if ((style & WS_CHILD) != 0) {
+    return 0;
+  }
+  return reinterpret_cast<std::uintptr_t>(candidate);
+}
 #else
 std::string ResolveFlutterAssetsDirectory() {
   return std::string();
@@ -57,58 +80,6 @@ std::string ResolveFlutterAssetsDirectory() {
 #endif
 
 }  // namespace
-
-struct MediaSessionPlugin::UiTaskQueue {
-  std::mutex mutex;
-#ifdef _WIN32
-  HWND hwnd = nullptr;
-#endif
-  bool disposed = false;
-  std::deque<std::function<void()>> tasks;
-
-  void Post(std::function<void()> task) {
-#ifdef _WIN32
-    HWND target = nullptr;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (disposed || hwnd == nullptr) {
-        return;
-      }
-      tasks.push_back(std::move(task));
-      target = hwnd;
-    }
-    ::PostMessageW(target, kDrainUiTasksMessage, 0, 0);
-#else
-    (void)task;
-#endif
-  }
-
-  void Drain() {
-    std::deque<std::function<void()>> pending;
-    {
-      std::lock_guard<std::mutex> lock(mutex);
-      if (disposed) {
-        tasks.clear();
-        return;
-      }
-      pending.swap(tasks);
-    }
-    for (auto& fn : pending) {
-      if (fn) {
-        fn();
-      }
-    }
-  }
-
-  void Dispose() {
-    std::lock_guard<std::mutex> lock(mutex);
-    disposed = true;
-#ifdef _WIN32
-    hwnd = nullptr;
-#endif
-    tasks.clear();
-  }
-};
 
 // static
 void MediaSessionPlugin::RegisterWithRegistrar(
@@ -124,24 +95,21 @@ MediaSessionPlugin::MediaSessionPlugin(
     flutter::PluginRegistrarWindows* registrar)
     : messenger_(registrar ? registrar->messenger() : nullptr),
       registrar_(registrar),
-      ui_queue_(std::make_shared<UiTaskQueue>()) {
+      alive_flag_(std::make_shared<std::atomic<bool>>(true)),
+      ui_queue_(std::make_shared<WindowsUiTaskQueue>()) {
+  ui_queue_->InitializeOnCurrentThread();
+
+  WindowsSmtcController::TopLevelWindowHandleProvider hwnd_provider;
 #ifdef _WIN32
   if (registrar_ != nullptr) {
-    if (auto* view = registrar_->GetView()) {
-      HWND view_hwnd = view->GetNativeWindow();
-      HWND root_hwnd = ::GetAncestor(view_hwnd, GA_ROOT);
-      ui_queue_->hwnd = root_hwnd != nullptr ? root_hwnd : view_hwnd;
-    }
-
-    auto queue = ui_queue_;
-    window_proc_id_ = registrar_->RegisterTopLevelWindowProcDelegate(
-        [queue](HWND, UINT message, WPARAM, LPARAM) -> std::optional<LRESULT> {
-          if (message == kDrainUiTasksMessage) {
-            queue->Drain();
-            return 0;
-          }
-          return std::nullopt;
-        });
+    auto alive = alive_flag_;
+    auto* registrar_ptr = registrar_;
+    hwnd_provider = [alive, registrar_ptr]() -> std::uintptr_t {
+      if (!alive || !alive->load(std::memory_order_acquire)) {
+        return 0;
+      }
+      return ResolveTopLevelHwnd(registrar_ptr);
+    };
   }
 #endif
 
@@ -150,7 +118,8 @@ MediaSessionPlugin::MediaSessionPlugin(
     controller_ = std::make_shared<WindowsSmtcController>(
         messenger_,
         [queue](std::function<void()> task) { queue->Post(std::move(task)); },
-        ResolveFlutterAssetsDirectory());
+        ResolveFlutterAssetsDirectory(),
+        std::move(hwnd_provider));
     controller_->AttachLoggerForwarder();
   }
 }
@@ -160,18 +129,16 @@ MediaSessionPlugin::~MediaSessionPlugin() {
     MediaSessionHostApi::SetUp(messenger_, nullptr);
     messenger_ = nullptr;
   }
-#ifdef _WIN32
-  if (registrar_ != nullptr && window_proc_id_ >= 0) {
-    registrar_->UnregisterTopLevelWindowProcDelegate(window_proc_id_);
-    window_proc_id_ = -1;
-  }
-#endif
-  if (ui_queue_) {
-    ui_queue_->Dispose();
+  if (alive_flag_) {
+    alive_flag_->store(false, std::memory_order_release);
   }
   if (controller_) {
     controller_->DisposeSession();
     controller_.reset();
+  }
+  if (ui_queue_) {
+    ui_queue_->Dispose();
+    ui_queue_.reset();
   }
   registrar_ = nullptr;
 }

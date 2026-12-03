@@ -16,7 +16,9 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <combaseapi.h>
 #include <unknwn.h>
+#include <systemmediatransportcontrolsinterop.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
 #include <winrt/Windows.Media.Playback.h>
@@ -166,6 +168,36 @@ int64_t TimeSpanToMilliseconds(
   return std::chrono::duration_cast<std::chrono::milliseconds>(span).count();
 }
 
+/// Balances thread-local STA COM initialization without leaking refcounts when
+/// Flutter or the host runner has already initialized COM on the UI thread.
+class ThreadComApartmentGuard {
+ public:
+  ThreadComApartmentGuard() {
+    const HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (hr == S_OK) {
+      owns_init_ = true;
+    } else if (hr == S_FALSE) {
+      ::CoUninitialize();
+    } else if (hr == RPC_E_CHANGED_MODE) {
+      // Host thread already uses MTA COM; WinRT remains usable directly.
+    } else {
+      winrt::check_hresult(hr);
+    }
+  }
+
+  ~ThreadComApartmentGuard() {
+    if (owns_init_) {
+      ::CoUninitialize();
+    }
+  }
+
+  ThreadComApartmentGuard(const ThreadComApartmentGuard&) = delete;
+  ThreadComApartmentGuard& operator=(const ThreadComApartmentGuard&) = delete;
+
+ private:
+  bool owns_init_ = false;
+};
+
 #endif  // _WIN32
 
 }  // namespace
@@ -173,6 +205,8 @@ int64_t TimeSpanToMilliseconds(
 struct WindowsSmtcController::Impl {
 #ifdef _WIN32
   bool initialized = false;
+  bool smtc_enabled = false;
+  bool has_applied_enabled = false;
   winrt::Windows::Media::Playback::MediaPlayer media_player{nullptr};
   winrt::Windows::Media::SystemMediaTransportControls smtc{nullptr};
   winrt::Windows::Storage::Streams::InMemoryRandomAccessStream
@@ -188,11 +222,13 @@ struct WindowsSmtcController::Impl {
 WindowsSmtcController::WindowsSmtcController(
     ::flutter::BinaryMessenger* binary_messenger,
     UiTaskPoster post_ui,
-    std::string flutter_assets_dir)
+    std::string flutter_assets_dir,
+    TopLevelWindowHandleProvider top_level_hwnd_provider)
     : flutter_api_(
           std::make_unique<MediaSessionFlutterApi>(binary_messenger)),
       post_ui_(std::move(post_ui)),
       flutter_assets_dir_(std::move(flutter_assets_dir)),
+      top_level_hwnd_provider_(std::move(top_level_hwnd_provider)),
       impl_(std::make_unique<Impl>()) {}
 
 WindowsSmtcController::~WindowsSmtcController() {
@@ -225,6 +261,7 @@ void WindowsSmtcController::AttachLoggerForwarder() {
 void WindowsSmtcController::Initialize(const WireSessionConfig& config) {
   disposed_ = false;
   logger_.SetLevel(ToNativeLogLevel(config.log_level()));
+  AttachLoggerForwarder();
   EnsureSmtcInitialized();
   ApplyMetadataAndThumbnail();
   ApplyStateToSmtc();
@@ -356,16 +393,18 @@ void WindowsSmtcController::DisposeSession() {
         impl_->media_player = nullptr;
       }
     } catch (const winrt::hresult_error& err) {
-      logger_.debug(kTag, [&err]() {
+      logger_.Debug(kTag, [&err]() {
         return "Windows SMTC dispose HRESULT warning: " +
                WideToUtf8(std::wstring(err.message()));
       });
     } catch (const std::exception& err) {
-      logger_.debug(kTag, [&err]() {
+      logger_.Debug(kTag, [&err]() {
         return std::string("Windows SMTC dispose warning: ") + err.what();
       });
     }
     impl_->initialized = false;
+    impl_->smtc_enabled = false;
+    impl_->has_applied_enabled = false;
   }
 #endif
 
@@ -390,19 +429,60 @@ void WindowsSmtcController::EnsureSmtcInitialized() {
   }
   has_applied_capabilities_ = false;
   last_applied_capabilities_ = SmtcCapabilities{};
+  impl_->smtc_enabled = false;
+  impl_->has_applied_enabled = false;
 
   try {
-    try {
-      winrt::init_apartment(winrt::apartment_type::single_threaded);
-    } catch (const winrt::hresult_changed_mode&) {
-      // Flutter's UI thread apartment may already be initialized.
+    thread_local ThreadComApartmentGuard com_apartment;
+    (void)com_apartment;
+
+    winrt::Windows::Media::Playback::MediaPlayer player{nullptr};
+    winrt::Windows::Media::SystemMediaTransportControls smtc{nullptr};
+
+    const std::uintptr_t raw_hwnd =
+        top_level_hwnd_provider_ ? top_level_hwnd_provider_() : 0;
+    HWND top_level_hwnd = reinterpret_cast<HWND>(raw_hwnd);
+    if (top_level_hwnd != nullptr && ::IsWindow(top_level_hwnd)) {
+      try {
+        auto interop = winrt::get_activation_factory<
+            winrt::Windows::Media::SystemMediaTransportControls,
+            ISystemMediaTransportControlsInterop>();
+        if (interop) {
+          winrt::Windows::Media::SystemMediaTransportControls interop_smtc{
+              nullptr};
+          const HRESULT hr = interop->GetForWindow(
+              top_level_hwnd,
+              winrt::guid_of<
+                  winrt::Windows::Media::SystemMediaTransportControls>(),
+              winrt::put_abi(interop_smtc));
+          if (SUCCEEDED(hr) && interop_smtc) {
+            smtc = std::move(interop_smtc);
+          } else {
+            logger_.Debug(kTag, [hr]() {
+              return "GetForWindow returned HRESULT " +
+                     std::to_string(static_cast<long>(hr)) +
+                     "; falling back to MediaPlayer SMTC";
+            });
+          }
+        }
+      } catch (const winrt::hresult_error& interop_err) {
+        logger_.Debug(kTag, [&interop_err]() {
+          return "GetForWindow failed (" +
+                 WideToUtf8(std::wstring(interop_err.message())) +
+                 "); falling back to MediaPlayer SMTC";
+        });
+      }
     }
 
-    auto player = winrt::Windows::Media::Playback::MediaPlayer();
-    player.CommandManager().IsEnabled(false);
+    if (!smtc) {
+      player = winrt::Windows::Media::Playback::MediaPlayer();
+      player.CommandManager().IsEnabled(false);
+      smtc = player.SystemMediaTransportControls();
+    }
 
-    auto smtc = player.SystemMediaTransportControls();
-    smtc.IsEnabled(true);
+    smtc.IsEnabled(false);
+    impl_->smtc_enabled = false;
+    impl_->has_applied_enabled = true;
 
     std::weak_ptr<WindowsSmtcController> weak_self = shared_from_this();
 
@@ -579,10 +659,17 @@ void WindowsSmtcController::ApplyMetadataAndThumbnail() {
         item_artwork_uri_, item_artwork_bytes_, flutter_assets_dir_);
 
     if (source.kind == ArtworkSourceKind::kRemoteUri) {
-      winrt::Windows::Foundation::Uri uri(Utf8ToWide(source.path_or_uri));
-      updater.Thumbnail(
-          winrt::Windows::Storage::Streams::RandomAccessStreamReference::
-              CreateFromUri(uri));
+      try {
+        winrt::Windows::Foundation::Uri uri(Utf8ToWide(source.path_or_uri));
+        updater.Thumbnail(
+            winrt::Windows::Storage::Streams::RandomAccessStreamReference::
+                CreateFromUri(uri));
+      } catch (const winrt::hresult_error& uri_err) {
+        logger_.Warning(kTag, [&uri_err]() {
+          return "Invalid Windows SMTC artwork URI: " +
+                 WideToUtf8(std::wstring(uri_err.message()));
+        });
+      }
       updater.Update();
       return;
     }
@@ -652,6 +739,10 @@ void WindowsSmtcController::ApplyMetadataAndThumbnail() {
               const auto& op,
               winrt::Windows::Foundation::AsyncStatus status) mutable {
             if (status != winrt::Windows::Foundation::AsyncStatus::Completed) {
+              try {
+                mem_stream.Close();
+              } catch (...) {
+              }
               if (auto locked = weak_self.lock()) {
                 locked->logger_.Warning(kTag, []() {
                   return "Failed writing SMTC thumbnail bytes to memory stream";
@@ -665,30 +756,42 @@ void WindowsSmtcController::ApplyMetadataAndThumbnail() {
               mem_stream.Seek(0);
               auto stream_ref = winrt::Windows::Storage::Streams::
                   RandomAccessStreamReference::CreateFromStream(mem_stream);
-              if (auto locked = weak_self.lock()) {
-                if (!locked->post_ui_) return;
-                locked->post_ui_(
-                    [weak_self, request_gen, mem_stream, stream_ref]() {
-                      auto self = weak_self.lock();
-                      if (!self || self->disposed_ ||
-                          self->artwork_generation_ != request_gen ||
-                          !self->impl_ || !self->impl_->smtc) {
-                        return;
-                      }
-                      if (self->impl_->active_memory_stream) {
-                        self->impl_->active_memory_stream.Close();
-                      }
-                      self->impl_->active_memory_stream = mem_stream;
-                      auto inner_updater = self->impl_->smtc.DisplayUpdater();
-                      inner_updater.Thumbnail(stream_ref);
-                      inner_updater.Update();
-                    });
+              auto locked = weak_self.lock();
+              if (!locked || locked->disposed_ ||
+                  locked->artwork_generation_ != request_gen ||
+                  !locked->post_ui_) {
+                mem_stream.Close();
+                return;
               }
-            } catch (const winrt::hresult_error& err) {
+              locked->post_ui_(
+                  [weak_self, request_gen, mem_stream, stream_ref]() mutable {
+                    auto self = weak_self.lock();
+                    if (!self || self->disposed_ ||
+                        self->artwork_generation_ != request_gen ||
+                        !self->impl_ || !self->impl_->smtc) {
+                      try {
+                        mem_stream.Close();
+                      } catch (...) {
+                      }
+                      return;
+                    }
+                    if (self->impl_->active_memory_stream) {
+                      self->impl_->active_memory_stream.Close();
+                    }
+                    self->impl_->active_memory_stream = mem_stream;
+                    auto inner_updater = self->impl_->smtc.DisplayUpdater();
+                    inner_updater.Thumbnail(stream_ref);
+                    inner_updater.Update();
+                  });
+            } catch (const winrt::hresult_error& mem_err) {
+              try {
+                mem_stream.Close();
+              } catch (...) {
+              }
               if (auto locked = weak_self.lock()) {
-                locked->logger_.Warning(kTag, [&err]() {
+                locked->logger_.Warning(kTag, [&mem_err]() {
                   return "Failed finalizing memory stream SMTC thumbnail: " +
-                         WideToUtf8(std::wstring(err.message()));
+                         WideToUtf8(std::wstring(mem_err.message()));
                 });
               }
             }
@@ -718,6 +821,19 @@ void WindowsSmtcController::ApplyStateToSmtc() {
 
   try {
     auto smtc = impl_->smtc;
+    const bool should_enable =
+        ResolveSmtcEnabled(current_state_, item_id_.has_value());
+    const bool was_enabled = impl_->smtc_enabled;
+    if (!impl_->has_applied_enabled || should_enable != was_enabled) {
+      smtc.IsEnabled(should_enable);
+      impl_->smtc_enabled = should_enable;
+      impl_->has_applied_enabled = true;
+      if (!was_enabled && should_enable && item_id_.has_value()) {
+        auto updater = smtc.DisplayUpdater();
+        updater.Update();
+      }
+    }
+
     if (!has_applied_capabilities_ ||
         !(current_capabilities_ == last_applied_capabilities_)) {
       smtc.IsPlayEnabled(current_capabilities_.play);
@@ -735,11 +851,7 @@ void WindowsSmtcController::ApplyStateToSmtc() {
         ToWinRtPlaybackStatus(MapPlaybackStatus(current_state_)));
     smtc.AutoRepeatMode(ToWinRtRepeatMode(current_state_.repeat_mode));
     smtc.ShuffleEnabled(current_state_.shuffle_enabled);
-    smtc.PlaybackRate(
-        current_state_.playing &&
-                current_state_.processing_state == SmtcProcessingState::kReady
-            ? current_state_.speed
-            : 0.0);
+    smtc.PlaybackRate(ResolveSmtcPlaybackRate(current_state_));
 
     const SmtcTimelineSnapshot timeline = BuildTimelineSnapshot(
         current_state_, item_duration_ms_, CurrentEpochMs());

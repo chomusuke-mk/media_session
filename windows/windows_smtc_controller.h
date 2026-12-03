@@ -29,15 +29,21 @@ class WindowsSmtcController
   /// Callback scheduling a task closure safely onto Flutter's platform thread.
   using UiTaskPoster = std::function<void(std::function<void()>)>;
 
+  /// Callback returning the app's top-level Win32 `HWND` (`0` if unavailable).
+  using TopLevelWindowHandleProvider = std::function<std::uintptr_t()>;
+
   /// Constructs a SMTC controller bound to Flutter's `binary_messenger`.
   ///
   /// @param binary_messenger Active Flutter binary messenger for Pigeon events.
   /// @param post_ui Callback posting asynchronous work back to Flutter's UI thread.
   /// @param flutter_assets_dir Directory containing bundled Flutter assets.
+  /// @param top_level_hwnd_provider Optional provider returning the app's
+  ///   top-level `HWND` for `ISystemMediaTransportControlsInterop::GetForWindow`.
   WindowsSmtcController(
       ::flutter::BinaryMessenger* binary_messenger,
       UiTaskPoster post_ui,
-      std::string flutter_assets_dir);
+      std::string flutter_assets_dir,
+      TopLevelWindowHandleProvider top_level_hwnd_provider = {});
 
   /// Detaches WinRT SMTC handlers and frees active session resources.
   ~WindowsSmtcController();
@@ -106,6 +112,7 @@ class WindowsSmtcController
   std::unique_ptr<MediaSessionFlutterApi> flutter_api_;
   UiTaskPoster post_ui_;
   std::string flutter_assets_dir_;
+  TopLevelWindowHandleProvider top_level_hwnd_provider_;
   WindowsMediaLogger logger_;
 
   std::unique_ptr<Impl> impl_;

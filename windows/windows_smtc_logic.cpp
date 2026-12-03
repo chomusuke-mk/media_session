@@ -79,6 +79,21 @@ SmtcPlaybackStatus MapPlaybackStatus(const SmtcStateInput& state) {
   return SmtcPlaybackStatus::kClosed;
 }
 
+bool ResolveSmtcEnabled(const SmtcStateInput& state, bool has_item) {
+  if (state.playing) {
+    return true;
+  }
+  return has_item && state.processing_state != SmtcProcessingState::kIdle &&
+         state.processing_state != SmtcProcessingState::kError;
+}
+
+double ResolveSmtcPlaybackRate(const SmtcStateInput& state) {
+  if (std::isfinite(state.speed) && state.speed > 0.0) {
+    return state.speed;
+  }
+  return 1.0;
+}
+
 SmtcCapabilities ResolveCapabilities(
     const SmtcStateInput& state,
     std::optional<int64_t> duration_ms) {

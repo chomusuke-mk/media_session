@@ -14,6 +14,7 @@ words:
   - downscales
   - downscaling
   - gmock
+  - hresult
   - idat
   - iend
   - ihdr
@@ -30,10 +31,12 @@ words:
   - readwrite
   - Recents
   - Scanlines
+  - smtc
   - SMTC
   - Synthwave
   - trackid
   - userosscache
   - ushr
   - webp
+  - winrt
   - xesam

@@ -16,10 +16,11 @@ cmake_policy(VERSION 3.14...3.25)
 # not be changed.
 set(PLUGIN_NAME "media_session_plugin")
 
-# Configures C++17 and MSVC C++/WinRT compiler settings cleanly, enabling
-# exceptions (_HAS_EXCEPTIONS=1 + /EHsc) and guarding against min/max macros.
+# Configures C++20 and MSVC C++/WinRT compiler settings cleanly, enabling
+# standard <coroutine> support, exceptions (_HAS_EXCEPTIONS=1 + /EHsc), and
+# guarding against min/max macros.
 function(media_session_configure_target TARGET)
-  target_compile_features(${TARGET} PUBLIC cxx_std_17)
+  target_compile_features(${TARGET} PRIVATE cxx_std_20)
   if(MSVC)
     target_compile_options(${TARGET} PRIVATE /W4 /WX /wd4100 /EHsc /bigobj)
     target_compile_definitions(${TARGET} PRIVATE
@@ -45,6 +46,8 @@ list(APPEND PLUGIN_SOURCES
   "windows_smtc_controller.h"
   "windows_smtc_logic.cpp"
   "windows_smtc_logic.h"
+  "windows_ui_task_queue.cpp"
+  "windows_ui_task_queue.h"
 )
 
 # Define the plugin library target. Its name must not be changed (see comment
@@ -72,7 +75,7 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE
   flutter_wrapper_plugin
 )
 if(WIN32)
-  target_link_libraries(${PLUGIN_NAME} PRIVATE user32 windowsapp)
+  target_link_libraries(${PLUGIN_NAME} PRIVATE user32 ole32 windowsapp)
 endif()
 
 # List of absolute paths to libraries that should be bundled with the plugin.
@@ -85,15 +88,23 @@ set(media_session_bundled_libraries
 # These unit tests can be run from a terminal after building the example, or
 # from Visual Studio after opening the generated solution file.
 
-if (${include_${PROJECT_NAME}_tests})
+if (include_${PROJECT_NAME}_tests)
 set(TEST_RUNNER "${PROJECT_NAME}_test")
 enable_testing()
 
 include(FetchContent)
-FetchContent_Declare(
-  googletest
-  URL https://github.com/google/googletest/archive/release-1.11.0.zip
-)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+  FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.zip
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  )
+else()
+  FetchContent_Declare(
+    googletest
+    URL https://github.com/google/googletest/archive/refs/tags/v1.17.0.zip
+  )
+endif()
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "Disable installation of googletest" FORCE)
 FetchContent_MakeAvailable(googletest)
@@ -107,7 +118,7 @@ target_include_directories(${TEST_RUNNER} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(${TEST_RUNNER} PRIVATE flutter_wrapper_plugin)
 target_link_libraries(${TEST_RUNNER} PRIVATE gtest_main gmock)
 if(WIN32)
-  target_link_libraries(${TEST_RUNNER} PRIVATE user32 windowsapp)
+  target_link_libraries(${TEST_RUNNER} PRIVATE user32 ole32 windowsapp)
 endif()
 add_custom_command(TARGET ${TEST_RUNNER} POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different

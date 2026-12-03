@@ -4,6 +4,7 @@
 #include <flutter/binary_messenger.h>
 #include <flutter/plugin_registrar_windows.h>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 
@@ -12,6 +13,7 @@
 namespace media_session {
 
 class WindowsSmtcController;
+class WindowsUiTaskQueue;
 
 /// Windows plugin implementation bridging Pigeon `MediaSessionHostApi` /
 /// `MediaSessionFlutterApi` with native C++/WinRT SMTC controls.
@@ -82,12 +84,10 @@ class MediaSessionPlugin : public flutter::Plugin, public MediaSessionHostApi {
   std::optional<FlutterError> DisposeSession() override;
 
  private:
-  struct UiTaskQueue;
-
   ::flutter::BinaryMessenger* messenger_ = nullptr;
   ::flutter::PluginRegistrarWindows* registrar_ = nullptr;
-  int window_proc_id_ = -1;
-  std::shared_ptr<UiTaskQueue> ui_queue_;
+  std::shared_ptr<std::atomic<bool>> alive_flag_;
+  std::shared_ptr<WindowsUiTaskQueue> ui_queue_;
   std::shared_ptr<WindowsSmtcController> controller_;
 };
 

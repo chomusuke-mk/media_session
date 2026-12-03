@@ -133,6 +133,26 @@ int64_t ExtrapolatePositionMs(
 /// Maps `state` to SMTC's `MediaPlaybackStatus` tier.
 SmtcPlaybackStatus MapPlaybackStatus(const SmtcStateInput& state);
 
+/// Returns whether Windows SMTC should currently advertise an active session.
+///
+/// Remains `false` before playback starts, when idle/error, or when no item is
+/// loaded while paused, allowing Windows to dismiss inactive SMTC cards.
+///
+/// @param state Latest `SmtcStateInput` snapshot.
+/// @param has_item Whether an active `MediaItem` is currently bound.
+/// @return `true` when `smtc.IsEnabled` should be enabled.
+bool ResolveSmtcEnabled(const SmtcStateInput& state, bool has_item);
+
+/// Resolves a strictly positive playback rate suitable for
+/// `SystemMediaTransportControls.PlaybackRate`.
+///
+/// Passing `0.0` can throw `E_INVALIDARG` on older Windows 10 builds; paused
+/// and stopped states freeze the timeline via `PlaybackStatus` instead.
+///
+/// @param state Latest `SmtcStateInput` snapshot.
+/// @return Strictly positive finite playback multiplier (`1.0` fallback).
+double ResolveSmtcPlaybackRate(const SmtcStateInput& state);
+
 /// Resolves SMTC capability flags strictly from filtered `enabled_actions`,
 /// queue capabilities, notification slot preferences, and live seekability.
 SmtcCapabilities ResolveCapabilities(
