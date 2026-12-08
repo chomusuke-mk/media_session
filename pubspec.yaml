@@ -1,6 +1,6 @@
 name: media_session
 description: "Modern cross-platform media session, system playback controls, notifications, MPRIS2, SMTC, and audio focus plugin."
-version: 0.0.1
+version: 1.0.0
 repository: https://github.com/chomusuke-mk/media_session
 issue_tracker: https://github.com/chomusuke-mk/media_session/issues
 
@@ -25,15 +25,15 @@ dependencies:
     sdk: flutter
   flutter_web_plugins:
     sdk: flutter
-  web: ^1.0.0
+  web: ^1.1.2
   meta: ^1.19.0
-  plugin_platform_interface: ^2.0.2
+  plugin_platform_interface: ^2.1.8
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  pigeon: ^29.0.1
+  pigeon: ^30.0.4
 
 flutter:
   plugin:

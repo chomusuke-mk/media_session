@@ -2,10 +2,12 @@ words:
   - adler
   - allprojects
   - androidx
+  - AUDIOFOCUS
   - buildscript
   - chan
   - chomusuke
   - classpath
+  - COEP
   - cupertino
   - darwin
   - dbus
@@ -13,6 +15,7 @@ words:
   - downscaled
   - downscales
   - downscaling
+  - favorited
   - gmock
   - hresult
   - idat
@@ -23,14 +26,23 @@ words:
   - keepattributes
   - kotlin
   - kotlinx
+  - Logcat
   - miniaudio
   - mpris
   - MPRIS
   - nullable
+  - println
   - Proguard
   - readwrite
   - Recents
+  - Robolectric
+  - rxdart
   - Scanlines
+  - seekbackward
+  - seekbar
+  - Seeked
+  - seekforward
+  - seekto
   - smtc
   - SMTC
   - Synthwave
