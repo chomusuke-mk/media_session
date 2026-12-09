@@ -24,5 +24,21 @@ dev_dependencies:
     sdk: flutter
   plugin_platform_interface: ^2.1.8
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
 flutter:
   uses-material-design: true
+
+flutter_launcher_icons:
+  image_path: "../pictures/icons/icon.webp"
+  android: true
+  ios:
+    generate: true
+    remove_alpha_ios: true
+  windows:
+    generate: true
+  macos:
+    generate: true
+  web:
+    generate: true
+  linux:
+    generate: true

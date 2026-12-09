@@ -223,7 +223,7 @@ Future<void> setupMediaControls(
       },
       onInterruption: (event) async {
         if (event.type == MediaInterruptionType.duck) {
-          await player.action.setVolume(event.begin ? 0.25 : 1.0);
+          await player.action.setDucking(event.begin);
         } else if (event.begin) {
           await player.action.pause();
         }
@@ -393,7 +393,7 @@ final delegate = MediaSessionDelegate<Track>.callbacks(
   onInterruption: (MediaInterruptionEvent event) async {
     switch (event.type) {
       case MediaInterruptionType.duck:
-        await player.action.setVolume(event.begin ? 0.25 : 1.0);
+        await player.action.setDucking(event.begin);
       case MediaInterruptionType.pauseTransient:
         if (event.begin) {
           wasPlayingBeforeInterruption = player.state.isPlaying;
@@ -442,12 +442,12 @@ Disabled log levels short-circuit lazy checks before allocating strings or cross
 
 `media_session` is designed from the ground up to pair seamlessly with [**`miniaudio_player`**](https://pub.dev/packages/miniaudio_player) and power production players like [**Tachyon**](https://github.com/chomusuke-mk/tachyon):
 
-| Integration Aspect                    | How `media_session` + `miniaudio_player` Fit Together                                                                                                                                                                                                    |
-| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Shared `<T>` Domain Model**         | `MiniaudioPlayer<T>` (`AudioSource<T>.data`) and `MediaSession<T>` (`MediaItem<T>.data`) share identical generic `<T>` ownership without metadata maps or duplicate serialization.                                                                       |
-| **Full 6-Platform Parity**            | Both plugins run natively across Android, iOS, macOS, Windows, Linux, and Web—including **COOP/COEP cross-origin isolated Flutter Web** builds where `miniaudio_player` runs WASM workers and `media_session` handles CORS `Blob` artwork automatically. |
-| **Decoupled Lifecycle & Audio Focus** | `miniaudio_player` isolates real-time decoding & DSP on Rust threads while `media_session` manages `MediaSessionService`, `AVAudioSession`, SMTC, MPRIS2, and `navigator.mediaSession`.                                                                  |
-| **Interactive Reference App**         | Explore the complete working pairing inside [`example/`](https://github.com/chomusuke-mk/media_session/tree/main/example) (`MiniaudioDemoEngine`, live streams, custom slot toggles, and log console).                                                   |
+| Integration Aspect                    | How `media_session` + `miniaudio_player` Fit Together                                                                                                                                                                                                          |
+| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Shared `<T>` Domain Model**         | `MiniaudioPlayer<T>` (`AudioSource<T>.data`) and `MediaSession<T>` (`MediaItem<T>.data`) share identical generic `<T>` ownership without metadata maps or duplicate serialization.                                                                             |
+| **Full 6-Platform Parity**            | Both plugins run natively across Android, iOS, macOS, Windows, Linux, and Web—including **COOP/COEP cross-origin isolated Flutter Web** builds where `miniaudio_player` runs WASM workers and `media_session` handles CORS `Blob` artwork automatically.       |
+| **Decoupled Lifecycle & Audio Focus** | `miniaudio_player` isolates real-time decoding, DSP, and lock-free `setDucking(...)` envelopes on Rust threads while `media_session` manages `MediaSessionService`, `AVAudioSession`, SMTC, MPRIS2, and `navigator.mediaSession` without mutating user volume. |
+| **Interactive Reference App**         | Explore the complete working pairing inside [`example/`](https://github.com/chomusuke-mk/media_session/tree/main/example) (`MiniaudioDemoEngine`, live streams, custom slot toggles, and log console).                                                         |
 
 ---
 

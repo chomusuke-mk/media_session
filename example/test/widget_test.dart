@@ -9,6 +9,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 class _RecordingExamplePlatform extends MediaSessionPlatform
     with MockPlatformInterfaceMixin {
   MediaSessionConfig? lastConfig;
+  MediaSessionPlatformCallbacks? callbacks;
   MediaItem<dynamic>? lastItem;
   MediaPlaybackState? lastState;
   ResolvedNotificationActions? lastResolved;
@@ -21,6 +22,7 @@ class _RecordingExamplePlatform extends MediaSessionPlatform
     required MediaSessionPlatformCallbacks callbacks,
   }) async {
     lastConfig = config;
+    this.callbacks = callbacks;
   }
 
   @override
@@ -67,6 +69,7 @@ class _FakeDemoAudioEngine extends DemoAudioEngine {
   bool _isShuffled = false;
   double _speed = 1.0;
   double _volume = 1.0;
+  bool _isDucking = false;
 
   @override
   List<ExampleTrack> get tracks => _tracks;
@@ -101,6 +104,9 @@ class _FakeDemoAudioEngine extends DemoAudioEngine {
 
   @override
   double get volume => _volume;
+
+  @override
+  bool get isDucking => _isDucking;
 
   @override
   String? get errorMessage => null;
@@ -188,6 +194,12 @@ class _FakeDemoAudioEngine extends DemoAudioEngine {
   @override
   Future<void> setVolume(double volume) async {
     _volume = volume;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setDucking(bool enabled) async {
+    _isDucking = enabled;
     notifyListeners();
   }
 
@@ -383,6 +395,27 @@ void main() {
       final imageAfterTick = tester.widget<Image>(find.byType(Image).first);
       final bytesAfterTick = (imageAfterTick.image as MemoryImage).bytes;
       expect(identical(bytesBeforeTick, bytesAfterTick), isTrue);
+
+      // Audio-focus duck engages temporary engine ducking without mutating volume.
+      platform.callbacks?.onInterruption(
+        const MediaInterruptionEvent(
+          type: MediaInterruptionType.duck,
+          begin: true,
+        ),
+      );
+      await tester.pump();
+      expect(engine.isDucking, isTrue);
+      expect(engine.volume, 1.0);
+
+      platform.callbacks?.onInterruption(
+        const MediaInterruptionEvent(
+          type: MediaInterruptionType.duck,
+          begin: false,
+        ),
+      );
+      await tester.pump();
+      expect(engine.isDucking, isFalse);
+      expect(engine.volume, 1.0);
     },
   );
 }

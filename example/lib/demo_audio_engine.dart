@@ -42,6 +42,9 @@ abstract class DemoAudioEngine extends ChangeNotifier {
   /// Active master volume multiplier (`0.0` to `1.0`).
   double get volume;
 
+  /// Whether temporary audio-focus ducking attenuation is active.
+  bool get isDucking;
+
   /// Optional human-readable initialization/playback error notice.
   String? get errorMessage;
 
@@ -75,8 +78,11 @@ abstract class DemoAudioEngine extends ChangeNotifier {
   /// Updates playback speed multiplier to [speed].
   Future<void> setSpeed(double speed);
 
-  /// Updates output gain (used to demonstrate audio-focus ducking).
+  /// Updates output gain.
   Future<void> setVolume(double volume);
+
+  /// Temporarily attenuates playback gain smoothly without altering [volume].
+  Future<void> setDucking(bool enabled);
 
   /// Releases native audio resources.
   Future<void> disposeEngine();
@@ -98,6 +104,7 @@ class MiniaudioDemoEngine extends DemoAudioEngine {
   bool _isShuffled = false;
   double _speed = 1.0;
   double _volume = 1.0;
+  bool _isDucking = false;
   String? _errorMessage;
   bool _disposed = false;
 
@@ -134,6 +141,9 @@ class MiniaudioDemoEngine extends DemoAudioEngine {
 
   @override
   double get volume => _volume;
+
+  @override
+  bool get isDucking => _isDucking;
 
   @override
   String? get errorMessage => _errorMessage;
@@ -206,6 +216,10 @@ class MiniaudioDemoEngine extends DemoAudioEngine {
       }),
       player.stream.volume.listen((vol) {
         _volume = vol;
+        notifyListeners();
+      }),
+      player.stream.isDuckingActive.listen((ducking) {
+        _isDucking = ducking;
         notifyListeners();
       }),
       player.stream.errors.listen((err) {
@@ -288,6 +302,10 @@ class MiniaudioDemoEngine extends DemoAudioEngine {
   @override
   Future<void> setVolume(double volume) async =>
       await _player?.action.setVolume(volume.clamp(0.0, 2.0));
+
+  @override
+  Future<void> setDucking(bool enabled) async =>
+      await _player?.action.setDucking(enabled);
 
   @override
   Future<void> disposeEngine() async {

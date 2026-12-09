@@ -433,7 +433,7 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
     );
     switch (event.type) {
       case MediaInterruptionType.duck:
-        await _engine.setVolume(event.begin ? 0.25 : 1.0);
+        await _engine.setDucking(event.begin);
       case MediaInterruptionType.pauseTransient:
         if (event.begin) {
           await _pauseAndSync();
@@ -754,6 +754,11 @@ class _MediaSessionDemoPageState extends State<MediaSessionDemoPage> {
                     },
                     child: const Text('Release Focus'),
                   ),
+                OutlinedButton(
+                  onPressed: () =>
+                      unawaited(_engine.setDucking(!_engine.isDucking)),
+                  child: Text(_engine.isDucking ? 'Unduck' : 'Test Duck'),
+                ),
               ],
             ),
           ],
