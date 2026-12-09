@@ -406,7 +406,7 @@ internal final class DarwinMediaSessionController: MediaSessionHostApi {
   // MARK: - Main-Actor Dispatch & Optimistic Scrubbing
 
   @MainActor
-  private func handleSeekSeconds(_ targetSeconds: TimeInterval) async {
+  internal func handleSeekSeconds(_ targetSeconds: TimeInterval) async {
     var clampedMs = Int64((targetSeconds * 1000.0).rounded())
     if clampedMs < 0 {
       clampedMs = 0
