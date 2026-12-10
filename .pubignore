@@ -1,0 +1,56 @@
+# Miscellaneous
+
+_.class
+_.log
+_.pyc
+_.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+
+_.iml
+_.ipr
+\*.iws
+.idea/
+
+# Flutter/Dart/Pub related
+
+# Libraries should not include pubspec.lock, per https://dart.dev/guides/libraries/private-files#pubspeclock.
+
+/pubspec.lock
+\*\*/doc/api/
+.dart_tool/
+.flutter-plugins-dependencies
+/build/
+/example/build/
+/example/.dart_tool/
+/example/pubspec.lock
+/coverage/
+/temp/
+/docs/
+/.agents/
+/.github/
+/.vscode/
+/.venv/
+/.gitmodules
+/.markdownlint.yaml
+/.metadata
+
+# Pub specific ignores
+
+/cspell.yaml
+/pigeon/
+/test/
+
+# Keep only the screenshot declared in pubspec.yaml; README images load from GitHub
+
+/pictures/banner.svg
+/pictures/icons/
+/pictures/screenshots/

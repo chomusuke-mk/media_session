@@ -1,15 +1,25 @@
 # Changelog
 
-## 0.0.1
+## 1.0.0
 
-* **Core API (`lib/`)**:
-  * Introduced generic `MediaItem<T>` + unified `MediaArtwork` (`Uri`, `String`, `Uint8List`, `List<int>`), `MediaPlaybackState` (with `positionUpdatedAt` extrapolation, `isLive`, `isLiked`), `AudioFocusConfig`, `MediaInterruptionEvent`, and `MediaSession<T>`.
-  * Added `MediaSessionDelegate<T>` and `MediaSessionDelegate.callbacks(...)` automatic capability filtering (`implementedActions`).
-  * Added configurable `MediaSessionConfig.notificationActions`, `maxNotificationActions`, and `MediaNotificationActionResolver` smart priority slot selection (`primary` + `overflow`).
-  * Added multi-level `MediaSessionLogger` (`none`..`verbose`) synchronized to native hosts via Pigeon.
-* **Android**: Jetpack Media3 `MediaSessionService`, `SimpleBasePlayer` with `PositionSupplier` extrapolation and optimistic scrubbing, custom `CommandButton` heart/shuffle/repeat/transport slots, `AudioFocusCoordinator` (`AudioFocusRequest` + `AUDIO_BECOMING_NOISY`), optional `MediaSessionFlutterActivity` (`FlutterEngineCache`), bounded async `BitmapFactory` decoding, and bundled `android/consumer-rules.pro`.
-* **iOS & macOS (Darwin)**: Unified Swift backend (`sharedDarwinSource: true`) over `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter` (`likeCommand`, skip intervals, optimistic `changePlaybackPositionCommand`), `CGImageSource` bounded artwork loader, `OSLog`, and `#if os(iOS)` `AVAudioSession` interruption/ducking/route observers.
-* **Windows**: Native C++/WinRT `MediaPlayer` + `SystemMediaTransportControls` with zero loopback HTTP server (`StorageFile`, `InMemoryRandomAccessStream`, `Uri` thumbnails), timeline scrubbing, capability filtering, top-level `HWND` UI marshaling, and GTest coverage.
-* **Linux**: Pure-Dart `package:dbus` MPRIS2 backend (`org.mpris.MediaPlayer2`) with burst coalescing, dynamic extrapolated `Position` getter, `Seek`/`SetPosition`/`Seeked`, and CPU 1:1 square PNG artwork normalization with inline FNV-1a LRU cache.
-* **Web**: Pure-Dart `package:web` (`dart:js_interop`) `navigator.mediaSession` backend with `Blob` URL lifecycle revocation and W3C `TypeError`-guarded `setPositionState`.
-* **Example**: Interactive demo pairing `media_session` with `miniaudio_player`.
+Initial release of `media_session`, a minimal-dependency cross-platform Flutter plugin for OS media controls, lock-screen and system-tray notifications, background playback lifecycle, smooth timeline scrubbing, and audio focus across **Android**, **iOS**, **macOS**, **Windows**, **Linux**, and **Web**.
+
+### Core API & Models
+
+- **Generic Domain Model & Unified Artwork**: Introduced `MediaSession<T>`, domain-preserving `MediaItem<T>` (retaining caller objects in `MediaItem<T>.data` strictly in Dart memory with automatic platform payload deduplication), and unified `MediaArtwork` (`Uri`, `String`, `Uint8List`, `List<int>` supporting local paths, `file://`, `http(s)://`, `data:`, `blob:`, `content://`, `android.resource://`, `asset://`, and `package:`).
+- **Anchored Playback State & Zero-Polling Progress**: Added `MediaPlaybackState` (`playing`, `processingState`, `position`, `positionUpdatedAt`, `speed`, `isLive`, `isLiked`, `repeatMode`, `shuffleEnabled`, `canGoNext`, `canGoPrevious`, `enabledActions`), synchronous `extrapolatedPosition`, `updatePosition(..., isSeek: true)`, and a built-in `500 ms` timeline drift deduplication guard.
+- **Capability Inference & Smart Notification Slots**: Added `MediaSessionDelegate<T>` and `MediaSessionDelegate.callbacks(...)` with automatic `implementedActions` filtering, configurable `MediaSessionConfig.notificationActions`, `maxNotificationActions` (default `5`), and `MediaNotificationActionResolver` priority selection (`primary` + `overflow`).
+- **Audio Focus, Lifecycle & Synchronized Diagnostics**: Added `AudioFocusConfig` (`music`, `speech`, `ambient`; `duckOthers`, `pauseWhenDucked`, `ignore`), `MediaInterruptionEvent`, `onInterruption`, `onBecomingNoisy`, `onShowUiRequested`, `onTaskRemoved`, and multi-level `MediaSessionLogLevel` (`none`..`verbose`) synchronized across Dart and native backends with `MediaSession.onLog`.
+
+### Platform Backends
+
+- **Android (Kotlin + Jetpack Media3)**: Added `MediaSessionPlaybackService` (`MediaSessionService`), `CallbackMedia3Player` (`SimpleBasePlayer` with `PositionSupplier` extrapolation and optimistic scrubbing), `Media3CommandButtonFactory` (custom heart/like, shuffle, repeat, transport, 5-slot SystemUI budgeting, and `SLOT_OVERFLOW`), `AudioFocusCoordinator` (`AudioFocusRequest` + `AUDIO_BECOMING_NOISY`), SystemUI Output Switcher support, optional `MediaSessionFlutterActivity` (`FlutterEngineCache` survival across Recents swipe-away), bounded `512 px` async `BitmapFactory` decoding (`androidAutoResizeArtworkPx`), and bundled `android/consumer-rules.pro`.
+- **iOS & macOS (Shared Darwin Swift)**: Added unified `sharedDarwinSource: true` support (SwiftPM `Package.swift` + CocoaPods `media_session.podspec`) via `DarwinMediaSessionController`, `MPNowPlayingInfoCenter`, and `MPRemoteCommandCenter` (`likeCommand`, repeat, shuffle, playback rate, skip intervals, optimistic `changePlaybackPositionCommand`), `CGImageSource` bounded artwork loading (`DarwinArtworkLoader`), `OSLog` logging (`DarwinMediaLogger`), and iOS `AVAudioSession` interruption/ducking/route observers (`DarwinAudioFocusManager`).
+- **Windows (C++/WinRT SMTC)**: Added native `MediaPlayer` + `SystemMediaTransportControls` (`WindowsSmtcController`) with zero loopback HTTP server (direct `StorageFile`, `InMemoryRandomAccessStream` for bytes/`data:` URIs, and `Uri` thumbnails), dedicated STA UI-thread marshaling (`WindowsUiTaskQueue`), `TimelineProperties` scrubbing, capability filtering, repeat/shuffle controls, and GTest coverage.
+- **Linux (Pure-Dart MPRIS2)**: Added pure-Dart `org.mpris.MediaPlayer2` / `Player` backend (`MediaSessionLinux`) over `package:dbus` with burst-coalesced `PropertiesChanged` signals, dynamic extrapolated `Position` getter, `Seek`/`SetPosition`/`Seeked`, configurable bus name / `DesktopEntry` (`linuxMprisBusName`, `linuxDesktopEntry`), and pure-Dart 1:1 square PNG artwork normalization (`MprisArtworkNormalizer`, `linuxNormalizeArtworkSquare`) with an inline FNV-1a LRU disk cache.
+- **Web (Pure-Dart W3C `navigator.mediaSession`)**: Added pure-Dart `package:web` (`dart:js_interop`) backend (`MediaSessionWeb`, `WebMediaSessionController`) with automatic `Blob` URL lifecycle revocation, configurable 1:1 square artwork normalization and `< 128 px` upscaling (`webNormalizeArtworkSquare`, auto-enabled on Linux browsers), COOP/COEP artwork fallback, and W3C `TypeError`-guarded `setPositionState` scrubbing.
+
+### Example App, Documentation & Testing
+
+- **Interactive Cross-Platform Example (`example/`)**: Pairs `media_session` with `miniaudio_player` (`^4.0.0`), demonstrating generic `MediaItem<ExampleTrack>` models, live notification slot budgeting, heart/like state, live radio stream mode, audio-focus simulation with native temporary ducking (`setDucking`), and real-time multi-level diagnostics — published as a live WASM demo at <https://media_session.chomusuke.dev/>.
+- **Cross-Platform Test Suites**: Added unit, interop, native (`JUnit`, iOS/macOS `XCTest`, Windows `GTest`), Flutter `integration_test`, and performance benchmark suites covering Dart and all six target platforms.
