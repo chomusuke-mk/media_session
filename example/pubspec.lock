@@ -334,9 +334,10 @@ packages:
   miniaudio_player:
     dependency: "direct main"
     description:
-      path: "../../miniaudio_player"
-      relative: true
-    source: path
+      name: miniaudio_player
+      sha256: "93e23a04ceaee8ef3d0409fb3151e06099ac960932662479819afd82ad818bcb"
+      url: "https://pub.dev"
+    source: hosted
     version: "4.0.0"
   path:
     dependency: transitive

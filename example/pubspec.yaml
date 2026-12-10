@@ -13,8 +13,7 @@ dependencies:
   media_session:
     path: ../
 
-  miniaudio_player:
-    path: ../../miniaudio_player
+  miniaudio_player: ^4.0.0
   cupertino_icons: ^2.0.0
 
 dev_dependencies:
