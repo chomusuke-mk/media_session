@@ -10,10 +10,15 @@ funding:
 topics:
   - audio
   - media-session
+  - media-controls
 
 homepage: https://media_session.chomusuke.dev
 
 documentation: https://github.com/chomusuke-mk/media_session/tree/main/docs
+
+screenshots:
+  - description: "Media session plugin example app running on Android"
+    path: "pictures/screenshots/android_screenshot_expanded.webp"
 
 environment:
   sdk: ">=3.6.0 <4.0.0"
